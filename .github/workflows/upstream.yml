@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+name: Upstream
+
+# Looks once a day whether upstream (D-Ogi/amdgpu-wddm) has a release past the pin of build.ps1, and opens an
+# issue in this repository when it has. GitHub then notifies whoever watches the repository. The issue says what
+# changed: how many files of the driver's source, whether files our patches change, the firmware's list, and
+# whether our patches still apply to the new release (tools/check_deps.py --upstream).
+# One issue per release: a release that has an issue already, open or closed, gets no second one.
+# It builds, signs and installs nothing. It runs on Windows because the patches check is build.ps1's.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"                # every day, 05:23 UTC
+  workflow_dispatch:                    # by hand, from the Actions page
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  upstream:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: What upstream's newest release changed
+        shell: bash
+        run: python tools/check_deps.py --upstream --report "$RUNNER_TEMP/upstream-notice.md"
+      # The notice's first line is its title. tools/check_deps.py takes only a tag of letters, digits and . _ + -
+      # into it, so the title holds nothing a shell could read as more than text.
+      - name: Open an issue when upstream moved
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notice="$RUNNER_TEMP/upstream-notice.md"
+          if [ ! -f "$notice" ]; then echo "upstream is at the pin"; exit 0; fi
+          title=$(head -n 1 "$notice")
+          tail -n +3 "$notice" > "$RUNNER_TEMP/upstream-body.md"
+          known=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "in:title \"$title\"" --json number --jq length)
+          if [ "$known" != "0" ]; then echo "there is an issue for this release already"; exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/upstream-body.md"

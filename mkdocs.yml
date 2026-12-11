@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+site_name: bc250-windows-driver
+site_description: The BC-250's GPU driver for Windows, built without upstream's safeguards
+site_url: https://robertotorino.github.io/bc250-windows-driver/
+repo_url: https://github.com/RobertoTorino/bc250-windows-driver
+repo_name: RobertoTorino/bc250-windows-driver
+edit_uri: edit/main/docs/
+docs_dir: docs
+strict: true
+plugins:
+  - search
+  - privacy                    # fonts are downloaded at build time and served from the wiki itself
+hooks:
+  - tools/mkdocs/disclaimer.py        # the disclaimer, where a page holds its marker
+theme:
+  name: material
+  logo: images/icon.webp
+  favicon: images/icon.png
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:                     # dark only, without a switch. The colors are in docs/stylesheets/wiki.css
+    scheme: slate
+    primary: custom
+    accent: custom
+  features:
+    - navigation.top
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+extra_css:
+  - stylesheets/wiki.css
+extra:
+  generator: false
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+nav:
+  - Home: index.md
+  - Build: build.md
+  - Install: install.md
+  - Remove: remove.md
+  - Development: development.md
+  - Dependencies: dependencies.md
+  - Privacy: privacy.md

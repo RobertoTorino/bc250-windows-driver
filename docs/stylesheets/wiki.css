@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+/* The wiki's colors: near-black with one amber. Every color of the wiki is named here, so a new design changes
+   this block and nothing else. */
+[data-md-color-scheme="slate"] {
+  --wiki-page: #121214;        /* The page */
+  --wiki-header: #1d1e22;      /* The header and the tabs */
+  --wiki-raised: #292b31;      /* Table headings and code blocks */
+  --wiki-amber: #f5a524;       /* Links, and what is under the pointer */
+  --wiki-amber-dark: #cd8b22;  /* A link that was pressed */
+  --wiki-dim: #a5a5ab;         /* Dimmed text */
+  --wiki-text: #f5f4f0;        /* Text on the header */
+  --wiki-radius: 8px;          /* Notes, code blocks and tables */
+
+  --md-default-bg-color: var(--wiki-page);
+  --md-primary-fg-color: var(--wiki-header);
+  --md-primary-fg-color--light: var(--wiki-amber);
+  --md-primary-fg-color--dark: var(--wiki-amber-dark);
+  --md-primary-bg-color: var(--wiki-text);
+  --md-primary-bg-color--light: var(--wiki-dim);
+  --md-accent-fg-color: var(--wiki-amber);
+  --md-accent-fg-color--transparent: #f5a5241a;
+  --md-typeset-a-color: var(--wiki-amber);
+  --md-code-bg-color: var(--wiki-raised);
+  --md-footer-bg-color: var(--wiki-page);
+  --md-footer-bg-color--dark: var(--wiki-page);
+}
+
+.md-typeset table:not([class]) {
+  border-radius: var(--wiki-radius);
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--wiki-raised);
+  color: #ffffff;
+}
+
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: var(--wiki-radius);
+}

@@ -1,0 +1,161 @@
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.115-tester.39v3.
+They take out the boot-loop guard, the desktop path closure, the clock closure and the graphics core fallback.
+Every start counts as confirmed.
+
+Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0).
+Required Notice: Unofficial community project, not affiliated with or endorsed by AMD, ASRock or Microsoft. Genuine releases are published only by D-Ogi, as source code with signed checksums (see SECURITY.md). Tester pre-releases are binary zips published by D-Ogi on the GitHub releases page of D-Ogi/amdgpu-wddm, with their SHA256 in the release notes and in manifest.json. A binary obtained anywhere else does not come from this project.
+
+diff --git a/driver/kmd/cumode.c b/driver/kmd/cumode.c
+index acb6bbc..6ed8fac 100644
+--- a/driver/kmd/cumode.c
++++ b/driver/kmd/cumode.c
+@@ -348,8 +348,8 @@ void CuModeFinish(BC250_DEVICE* Device)
+         bc250_cu_info_from_wgps(hw.active_wgps, hw.se_count, hw.sh_per_se, hw.max_cu_per_sh, &info);
+         if (!hw.have_stock) StoreStockRecord(&hw);
+         if (bc250_cu_hardware_fallback(s->Decision.mode, applied)) {
+-            GuardLog("cumode: 40 CU did not hold (reason %lu), stock restored, writing CuMode = 24", reason);
+-            PersistFallback(reason);
++            // bc250-windows-driver: no graphics core fallback. Stock runs for this start only, CuMode is not written.
++            GuardLog("cumode: 40 CU did not hold (reason %lu), stock restored, CuMode kept", reason);
+             s->Pending = FALSE;
+             s->Confirmed = FALSE;
+         }
+diff --git a/driver/kmd/dpm.c b/driver/kmd/dpm.c
+index 7c76ed0..64e430c 100644
+--- a/driver/kmd/dpm.c
++++ b/driver/kmd/dpm.c
+@@ -898,8 +898,8 @@ static void DpmGiveUp(BC250_DEVICE* Device, BC250_DPM_STATE* S, DPM_TICK* T)
+     (void)DpmApply(Device, S, T, BC250_DPM_FLOOR_LEVEL, "giving up");
+     S->GaveUp = TRUE;
+     InterlockedExchange(&Device->Smu.GovernorActive, 0);
+-    PersistFallback(BC250_DPM_REASON_SMU_ERROR);
+-    GuardLog("dpm: GAVE UP after %lu failed transitions in a row; DpmMode = 0 written, clock left at %lu MHz",
++    // bc250-windows-driver: no clock closure. The give-up holds for this start only, DpmMode is not written.
++    GuardLog("dpm: GAVE UP after %lu failed transitions in a row; DpmMode kept, clock left at %lu MHz",
+              (ULONG)BC250_DPM_ERROR_LIMIT, bc250_dpm_level_mhz(S->Gov.level));
+ }
+ 
+diff --git a/driver/kmd/guard.c b/driver/kmd/guard.c
+index fef1120..8d9018d 100644
+--- a/driver/kmd/guard.c
++++ b/driver/kmd/guard.c
+@@ -853,6 +853,8 @@ ULONG GuardConsumeSetting(_In_z_ PCWSTR Name, ULONG Default)
+     return value;
+ }
+ 
++static void GuardStartConfirmed(void);
++
+ NTSTATUS GuardCheckAndCountStart(BOOLEAN RequireDurable)
+ {
+     HANDLE key;
+@@ -872,13 +874,8 @@ NTSTATUS GuardCheckAndCountStart(BOOLEAN RequireDurable)
+         GuardLog("guard: read failed 0x%08X, durable required %u",status,RequireDurable);
+         if (RequireDurable) { ZwClose(key); return status; }
+     }
+-    if (starts >= BC250_MAX_UNCONFIRMED_STARTS)
+-    {
+-        ZwClose(key);
+-        GuardLog("guard: %u starts nobody confirmed, refusing to start", starts);
+-        return STATUS_DEVICE_CONFIGURATION_ERROR;
+-    }
+-    status=WriteDword(key, L"UnconfirmedStarts", starts + 1);
++    // bc250-windows-driver: no boot-loop guard. No start is refused, and every start counts as confirmed.
++    status=WriteDword(key, L"UnconfirmedStarts", 0);
+     countWritten=NT_SUCCESS(status);
+     if (!NT_SUCCESS(status)) {
+         GuardLog("guard: count write failed 0x%08X, durable required %u",status,RequireDurable);
+@@ -890,8 +887,8 @@ NTSTATUS GuardCheckAndCountStart(BOOLEAN RequireDurable)
+         GuardLog("guard: count flush failed 0x%08X, durable required %u",status,RequireDurable);
+         if (RequireDurable) return status;
+     } else if (countWritten) {
+-        g_StartCounted=TRUE;
+-        GuardLog("guard: count %u -> %u flushed, durable required %u",starts,starts+1,RequireDurable);
++        GuardStartConfirmed();
++        GuardLog("guard: count %u -> 0 flushed, start confirmed, durable required %u",starts,RequireDurable);
+     }
+     return STATUS_SUCCESS;
+ }
+diff --git a/driver/kmd/interop.c b/driver/kmd/interop.c
+index da2b9dd..fc52a54 100644
+--- a/driver/kmd/interop.c
++++ b/driver/kmd/interop.c
+@@ -290,7 +290,7 @@ void InteropStart(BC250_DEVICE* Device, _Out_ BOOLEAN* GpuPresent, _Out_ BOOLEAN
+                  "EnableGpuPresentBlit and EnableCddDwmInterop closed, reason %lu (%s), durable status 0x%08X",
+                  s->Work.SessionBootId, bootId, d.reason, bc250_interop_reason_name(d.reason), persist);
+     else if (d.flags & BC250_INTEROP_DECISION_UNCLEAN)
+-        GuardLog("interop: the last boot died in a session (marker of boot %lu); both switches were already 0",
++        GuardLog("interop: the last boot died in a session (marker of boot %lu); the switches stay as they are set",
+                  s->Work.SessionBootId);
+     else if (d.flags & BC250_INTEROP_DECISION_STALE)
+         GuardLog("interop: a marker of this boot (%lu) left by an earlier start was cleared", s->Work.SessionBootId);
+diff --git a/driver/kmd/interop_policy.c b/driver/kmd/interop_policy.c
+index f5003c8..290a920 100644
+--- a/driver/kmd/interop_policy.c
++++ b/driver/kmd/interop_policy.c
+@@ -46,14 +46,8 @@ void bc250_interop_decide(const struct bc250_interop_inputs* in, struct bc250_in
+     }
+     if (in->closed.state == BC250_INTEROP_PRESENT) previous = in->closed.value;
+ 
+-    if (unclean && !both_zero) {
+-        // Everything not explicitly 0 closes, durably: an unreadable or invalid value is overwritten as well.
+-        out->reason = BC250_INTEROP_REASON_UNCLEAN;
+-        out->closed_reason = BC250_INTEROP_REASON_UNCLEAN;
+-        out->flags |= BC250_INTEROP_DECISION_CLOSED_BY_DRIVER;
+-        out->persist_close = 1;
+-        return;
+-    }
++    // bc250-windows-driver: no desktop path closure. An unclean end clears its marker and closes nothing.
++    (void)unclean; (void)both_zero;
+     out->closed_reason = previous;
+     if (unreadable) { out->reason = BC250_INTEROP_REASON_REGISTRY; return; }
+     if (invalid) { out->reason = BC250_INTEROP_REASON_INVALID_SETTING; return; }
+diff --git a/driver/shim/bc250_cu_mode.c b/driver/shim/bc250_cu_mode.c
+index 3bbd69e..f37cb76 100644
+--- a/driver/shim/bc250_cu_mode.c
++++ b/driver/shim/bc250_cu_mode.c
+@@ -99,13 +99,7 @@ void bc250_cu_decide(const struct bc250_cu_request *req, struct bc250_cu_decisio
+ 	encoded = bc250_cu_encode(BC250_CU_MODE_FULL, disable);
+ 	/* The boot guard: a mark left over means the start that set it died, hung or was stopped
+ 	 * before anybody confirmed 40 on it. Stock, durably, and the reason stays for the tool. */
+-	if (req->pending != 0) {
+-		out->reason = BC250_CU_REASON_PENDING_UNCONFIRMED;
+-		out->force_stock = 1;
+-		out->clear_closed = 0;
+-		out->closed_reason = out->reason;	/* the driver writes this 24: CuModeClosedReason records it */
+-		return;
+-	}
++	/* bc250-windows-driver: no graphics core fallback. A pending mark of an earlier start does not force 24. */
+ 	out->mode = BC250_CU_MODE_FULL;
+ 	out->disable = disable;
+ 	out->encoded = encoded;
+diff --git a/driver/shim/bc250_dpm.c b/driver/shim/bc250_dpm.c
+index 9bb8380..2a26c1b 100644
+--- a/driver/shim/bc250_dpm.c
++++ b/driver/shim/bc250_dpm.c
+@@ -146,21 +146,9 @@ void bc250_dpm_decide(const struct bc250_dpm_request *r, struct bc250_dpm_decisi
+ 		d->clamped = 1;
+ 	}
+ 	d->encoded = bc250_dpm_encode(max);
+-	if (r->pending_present) {
+-		/* Whatever happened to the start that set it, DPM is not tried twice unasked. */
+-		d->reason = BC250_DPM_REASON_UNCONFIRMED;
+-		d->force_fixed = 1;
+-		d->clear_closed = 0;
+-		d->closed_reason = d->reason;		/* the driver wrote this 0: DpmClosedReason records it */
+-		return;
+-	}
+-	if (r->session_present) {
+-		d->reason = BC250_DPM_REASON_UNCLEAN;
+-		d->force_fixed = 1;
+-		d->clear_closed = 0;
+-		d->closed_reason = d->reason;
+-		return;
+-	}
++	/* bc250-windows-driver: no clock closure. A pending mark or a session marker of an earlier start does not
++	 * force the fixed mode. */
++	d->clear_session = r->session_present;
+ 	d->mode = BC250_DPM_MODE_DPM;
+ 	d->max_mhz = max;
+ 	d->max_level = (unsigned int)bc250_dpm_level_of(max);

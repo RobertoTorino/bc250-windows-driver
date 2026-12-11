@@ -1,0 +1,40 @@
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+A change to the kernel driver's build script of D-Ogi/amdgpu-wddm, tag v0.7.216.115-tester.39v3.
+It adds -MsvcVersion, so the build names its compiler. Without it the script takes the newest, as before.
+
+Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0).
+Required Notice: Unofficial community project, not affiliated with or endorsed by AMD, ASRock or Microsoft. Genuine releases are published only by D-Ogi, as source code with signed checksums (see SECURITY.md). Tester pre-releases are binary zips published by D-Ogi on the GitHub releases page of D-Ogi/amdgpu-wddm, with their SHA256 in the release notes and in manifest.json. A binary obtained anywhere else does not come from this project.
+
+diff --git a/driver/kmd/build.ps1 b/driver/kmd/build.ps1
+index c4b0590..5657d77 100644
+--- a/driver/kmd/build.ps1
++++ b/driver/kmd/build.ps1
+@@ -22,6 +22,8 @@ param(
+     [Parameter(Mandatory)][string]$Out,
+     [string]$UmdStub = '',
+     [string]$KitVersion = '10.0.26100.0',
++    # bc250-windows-driver: the MSVC version to build with, as VC\Tools\MSVC names it. Empty takes the newest, as before.
++    [string]$MsvcVersion = '',
+     [string]$FirmwareDir,
+     # BD-166: the release version this driver is built for, for example 0.7.216.102-tester.31. With it the driver
+     # carries a version resource compiled from driver\kmd\bc250kmd.rc, so Windows and a game read a real file
+@@ -57,8 +59,16 @@ if ($Flavour -eq 'lab' -and -not $PackageVersion -and -not ($CompileOnly -or $Ex
+ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+ $wdk = Join-Path $Kits 'microsoft.windows.wdk.x64\c'
+ $sdk = Join-Path $Kits 'microsoft.windows.sdk.cpp\c'
+-$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+-$msvc = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object Name | Select-Object -Last 1
++$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
++if ($MsvcVersion) {
++    $msvc = & $vswhere -all -products * -property installationPath | ForEach-Object { Join-Path $_ "VC\Tools\MSVC\$MsvcVersion" } |
++        Where-Object { Test-Path (Join-Path $_ 'bin\Hostx64\x64\cl.exe') } | Select-Object -First 1 | Get-Item
++    if (-not $msvc) { throw "MSVC $MsvcVersion is not installed" }
++} else {
++    $vs = & $vswhere -latest -products * -property installationPath
++    $msvc = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object Name | Select-Object -Last 1
++}
++Write-Host "msvc: $($msvc.FullName)"
+ $bin = Join-Path $msvc.FullName 'bin\Hostx64\x64'
+ $pkg = Join-Path $Out 'package'
+ $obj = Join-Path $Out 'obj'

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Words that are right here and that LanguageTool does not know: names, programs and file types. One per line.
+amdgpu-wddm
+D-Ogi
+MkDocs
+PolyForm
+RunOnce
+TrustedPublisher
+venv
+Vulkan
+podman
+ASRock
+Khronos
+linux-firmware
+mkdocs-material
+pytest
+signtool

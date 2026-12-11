@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Dependabot: one pull request a week when the actions the workflows use have a new release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      timezone: Europe/Amsterdam
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci

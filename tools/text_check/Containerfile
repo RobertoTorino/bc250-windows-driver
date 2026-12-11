@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# LanguageTool for tools/text_check.py, as a command that reads text and answers in JSON. The build downloads
+# LanguageTool's release zip and stops when its SHA-256 is not the pinned one. The container gets no network and
+# no port when the check runs: it reads the text on its input.
+FROM registry.fedoraproject.org/fedora:44
+ARG LT_VERSION
+ARG LT_SHA256
+RUN dnf -y install --setopt=install_weak_deps=False java-25-openjdk-headless unzip && dnf clean all
+RUN curl -fsSL -A text-check -o /tmp/lt.zip "https://languagetool.org/download/LanguageTool-${LT_VERSION}.zip" \
+    && echo "${LT_SHA256}  /tmp/lt.zip" | sha256sum -c - \
+    && unzip -q /tmp/lt.zip -d /opt && mv "/opt/LanguageTool-${LT_VERSION}" /opt/languagetool && rm /tmp/lt.zip
+WORKDIR /opt/languagetool
+ENTRYPOINT ["java", "-Xmx2g", "-jar", "languagetool-commandline.jar"]

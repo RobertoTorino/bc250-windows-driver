@@ -1,0 +1,171 @@
+Changelog: 11-12-2026 01:06:19
+
+Fixed. The menu's line that says which driver the GPU runs shows black on orange.
+
+Changelog: 11-12-2026 01:02:21
+
+Fixed. The last line of status and of finish shows black on orange, as the lines after remove and install do. Before, only steps that ask for a restart had an orange line.
+
+Changelog: 11-12-2026 00:35:17
+
+Added. `install.ps1 repair`, choice 9 of the menu, installs the driver again from nothing in three parts: remove, install, finish. Each run does the next part, and the board is restarted by hand between them.
+Added. The install's menu says above its choices whether the GPU runs this bundle's driver, and which part of a repair is next.
+
+Changelog: 10-12-2026 23:26:20
+
+Fixed. Every line of `install.ps1` starts after a margin of 4 spaces and is at most 70 characters wide, so the text has room on the left and on the right. Before, the text started at the window's edge.
+
+Changelog: 10-12-2026 23:21:57
+
+Fixed. Q in the install's menu closes the window. Before, it ended the script and left an open PowerShell window. A restart from the menu closes the window too.
+Fixed. The install's menu sets its window to 80 columns and 40 rows. Before, it took the size of the last console, which could fill the screen.
+Fixed. `install.ps1` cuts a word that is longer than a line, such as a path, into pieces that fit. Before, such a line ran past the 76 characters.
+Fixed. An empty answer in the install's menu shows the menu again. Before, it closed the menu.
+
+Changelog: 10-12-2026 23:17:50
+
+Fixed. The install's menu lists its choices in the order of use: 1 status, 2 remove, 3 restart, 4 install, 5 restart, 6 finish. The two other ways to install are 7 and 8. Before, the order of use jumped from 2 to R to 3 to R to 4.
+
+Changelog: 10-12-2026 23:07:42
+
+Fixed. The line that says what to do next, such as restart the board, shows black on orange with an empty line above and below. The dark yellow text of before did not stand out.
+Fixed. A question takes the whole word `yes` or `no`, in the install's menu and in `tools/release.ps1`. Anything else is asked again. Before, a single `y` was enough.
+Fixed. `install.ps1` breaks a line between words at 76 characters, so a narrow console no longer cuts a word in two. The log keeps each line whole.
+
+Changelog: 10-12-2026 22:46:39
+
+Fixed. The lines that say to restart the board show in orange, after remove, after install and in the menu. They were hard to notice among the steps. The line after install now names the menu's choice 4.
+
+Changelog: 10-12-2026 22:44:37
+
+Added. The install's menu has R, which restarts the board. It asks first, writes a line in the log and restarts after 5 seconds. Remove and install both need a restart afterward, and the menu had none.
+
+Changelog: 10-12-2026 22:24:33
+
+Added. The build packs the bundle as one zip, named after the version, so one file goes to the board.
+Added. `install.cmd` opens the install's menu on the board on a double-click. It asks for administrator rights. The menu has status, remove, install, finish and the two install switches, and a choice that changes the board asks first.
+Added. `install.ps1 menu`, the action behind it. Each choice runs the script again in a process of its own, so a step that stops leaves the menu open. The four actions themselves are unchanged.
+
+Changelog: 10-12-2026 22:06:57
+
+Fixed. The project stands alone, so its files name no other project of the owner's anymore. Rules 10, 16 and 23 in `CLAUDE.md`, a comment in `build.ps1` and one step name in `install.ps1` are reworded, and `WORKFLOW.md` holds only the three decisions. What the scripts do is unchanged.
+
+Changelog: 10-12-2026 21:56:20
+
+Fixed. `release.ps1 push` sets up the wiki's address as bc250-bazzite has it: it turns the address on and puts it in the repository's About box, under Website. It asks once for both, and reads the address from `mkdocs.yml`. Before, it only asked about the first.
+
+Changelog: 10-12-2026 21:51:27
+
+Fixed. `release.ps1 push` commits with one fixed message, `see changelog`, and asks for none. It no longer offers a message from the CHANGELOG.
+
+Changelog: 10-12-2026 21:50:33
+
+Added. `tools/release.ps1` automates the two repeated steps of a release, so no git or gh command has to be typed. The build's menu starts them as choices 8 and 9.
+Added. `release.ps1 push` runs the checks CI runs, shows what changed, offers a commit message from the newest CHANGELOG entry, commits, pushes `main` and waits for CI. It asks once whether to turn on GitHub Pages when the repository has none.
+Added. `release.ps1 release` checks that `main` is clean, pushed and green in CI and that the tag is new. It builds, writes the release notes from the build's own facts with the SHA-256 of the unsigned `bc250kmd.sys` and upstream's two Required Notice lines, then tags, pushes the tag and publishes the release.
+Added. `-DryRun` runs every check and shows each command instead of running it. Every write of the script goes through one function, and `tools/tests/test_release.py` checks that and that a question comes first.
+
+Changelog: 10-12-2026 21:41:05
+
+Added. `tools/check_deps.py --upstream` compares upstream's newest release with the pinned commit. It says how many commits and files changed, how many in the driver's source and in the kernel driver's folder, which changed files our patches change too, whether the firmware's list changed, and whether our patches still apply. It ends with what that means for the pin. `--all` includes it.
+Added. `build.ps1 -PatchesOnly -TryCommit <commit>` tries the patches on another commit of upstream's. It unpacks into a folder of its own and removes it, and it takes only a full commit ID.
+Added. The workflow `.github/workflows/upstream.yml` runs the upstream check once a day and opens an issue in this repository when upstream moved, one per release. `--report` writes the notice it opens.
+Added. Tests of the upstream check with answers of our own, and of the workflow's one issue per release. The Dependencies page, the Development page and the Privacy page describe the check and the notice.
+
+Changelog: 10-12-2026 21:37:25
+
+Added. `wiki.cmd` shows the wiki on this computer on a double-click. `tools/wiki.ps1` builds the pages, serves them at an address only this computer can reach, and opens the browser. It needs the network once, for the venv and the fonts, and makes the venv when the project has none. The build's menu has it as its seventh choice.
+Added. `build.ps1` names the linux-firmware commit of the eight AMD firmware files itself, in ``. The build stops when the source would fetch another commit.
+Fixed. The dependency list gave the firmware no pin of its own. It now lists the commit that `build.ps1` names.
+
+Changelog: 10-12-2026 21:32:49
+
+Added. `tools/check_deps.py --available` says whether everything the project needs is there. It looks for the programs on this computer, asks `build.ps1 -Check` about the compiler, the kits and the certificate, reads the packages in the project's venv, and asks each download address whether it answers.
+Added. `tools/check_deps.py --cve` asks OSV.dev whether a vulnerability is reported for a version in use: every Python package in the venv, LanguageTool at its pin and each action at the version its tag gives. A report shows with its CVE number and a summary, and fails the check.
+Added. `tools/check_deps.py --all` runs the list check, `--available`, `--newer` and `--cve`. The sixth choice of the build's menu now runs this form.
+Added. `tools/deps.toml` names for each entry how it is found on this computer, its download address and its package for the vulnerability lookup.
+Added. The Dependencies page describes the three purposes and what OSV.dev does not cover. The Privacy page names the hosts each form asks, and its test now reads the addresses in the list too.
+Fixed. The checker's output names no path of this computer, since a path can hold the user's name.
+
+Changelog: 10-12-2026 21:25:52
+
+Added. `tools/deps.toml`, the list of everything this project depends on: upstream's driver, the firmware, the compiler and the kits, the tools, the text check's parts, the Python packages, the fonts and the actions. Each entry has its use, its pin and the file that holds the pin.
+Added. `tools/check_deps.py` checks that every pin in the list is the one its file holds. `--newer` also asks GitHub and PyPI whether a newer version is out, and `--write` writes the list as the table of the wiki's Dependencies page.
+Added. The wiki's Dependencies page, with the table, the check and how a pin changes. The Privacy page names the two hosts that `--newer` asks.
+Added. `tools/tests/test_deps.py` checks the list against the files and the wiki's table against the list. It also checks that every action and every Python package in use is listed.
+Added. CI checks the dependency list in its rules job, and the build's menu has a sixth choice for it.
+Fixed. The disclaimer ends after the names. The two sentences on safeguards and risk are out of the hook, the README and the test.
+
+Changelog: 10-12-2026 21:14:58
+
+Added. The wiki's Privacy page. It says that the install goes nowhere over the network, which files it writes on the board, what the build and the text check download and from which hosts, and how the wiki serves its own fonts.
+Added. The disclaimer, one text in `tools/mkdocs/disclaimer.py`. A hook shows it on the wiki's home page, and the README holds the same words.
+Added. `LICENSE.md`, the text of the PolyForm Noncommercial License 1.0.0.
+Added. Tests in `tools/tests`. `test_license.py` checks the license's text, the SPDX line of every file and upstream's two Required Notice lines. `test_disclaimer.py` checks that the README and the wiki show the same disclaimer. `test_privacy.py` checks that the Privacy page names every host the files name, and that `install.ps1` holds nothing that goes over the network.
+Added. CI runs the tests in a job of its own, and `requirements-dev.txt` lists pytest.
+
+Changelog: 10-12-2026 21:06:02
+
+Added. `tools/text_check.py`, the text and grammar check of the README, `WORKFLOW.md` and the wiki's pages. Its writing rules look for a sentence over 30 words, a semicolon between facts, more than four words in parentheses, British spelling and a word that has a plainer one.
+Added. The text check runs LanguageTool for spelling and grammar in American English, in a podman container without a network. On Windows it uses the podman in WSL. `tools/text_check/Containerfile` builds the image once and checks the SHA-256 of LanguageTool's download.
+Added. `tools/text_check/words.txt` lists the names LanguageTool does not know. `--rules-only` runs the writing rules alone, which CI now does in its rules job.
+Added. The build's menu has a fifth choice, the text check.
+Added. A placeholder icon in `docs/images`, as WebP for the wiki's logo and as PNG for its favicon. `.gitattributes` marks pictures as binary.
+Fixed. One sentence in `WORKFLOW.md` that the grammar check flagged.
+
+Changelog: 10-12-2026 20:58:26
+
+Added. `build.cmd` opens the build's menu on a double-click, so no command has to be typed. The menu has the check of the build's needs, the patches check, the build and the bundle folder, and it stays open when a build stops.
+Added. `build.ps1 -Check` builds nothing. It lists what the build needs and whether each part is there: the tools, the WDK and SDK packages, the named compiler, the certificate and the patches. It also names the downloads and the bundle's version.
+Added. `docs/stylesheets/wiki.css` gives the wiki its base look, near-black with one amber, with every color named in one block. The fonts are Inter and JetBrains Mono.
+Added. `WORKFLOW.md` records the owner's three decisions: a release is source only and gets no release check, the build stays a script with a menu, and the wiki's base look is near-black with amber.
+
+Changelog: 10-12-2026 20:48:17
+
+Added. `WORKFLOW.md` lists the three open points: the release check for NRT, the build app and the wiki's design. Each has what it needs, what cannot be built, its options and its questions.
+
+Changelog: 10-12-2026 20:35:15
+
+Added. `.gitignore`. It keeps signing keys, the AMD firmware files, driver binaries, a copied bundle, the venv and the wiki's build output out of the repository.
+Added. `build.ps1 -PatchesOnly` stops after the patches. It shows that every patch still applies to the pinned commit, and needs no WDK, no compiler and no certificate.
+Added. `tools/check_repo.py` checks the repository's rules: the SPDX line, LF line endings, upstream's two Required Notice lines, the form of `CHANGELOG`, and that no key, driver binary or firmware file is among the files.
+Added. `tools/check-scripts.ps1` reads every PowerShell script with PowerShell's parser and lists the syntax errors. It runs no script, and it checks that `install.ps1` is plain ASCII.
+Added. The CI workflow `.github/workflows/ci.yml` runs the rules check, the script check in both PowerShells, the patches check and a strict build of the wiki. It builds, signs and installs no driver.
+Added. The wiki, built with MkDocs Material from `docs` and `mkdocs.yml`: Home, Build, Install, Remove and Development. `.github/workflows/docs.yml` publishes it from `main` on GitHub Pages.
+Added. `.github/dependabot.yml` asks for one pull request a week for the actions the workflows use, and `requirements-dev.txt` lists what the wiki needs.
+
+Changelog: 10-12-2026 19:54:08
+
+Added. `install.ps1`, our own install and remove. It has four actions: `status`, `remove`, `install` and `finish`. It refuses on a computer without the BC-250's GPU, and it never runs upstream's installer or uninstaller.
+Added. `status` reads the board and changes nothing: the GPU's driver, the driver store, the service and its settings store, the state files, test signing, certificates, tasks, policy keys and files.
+Added. `remove` takes away every bc250kmd package, upstream's or ours. It uses `pnputil /delete-driver`, then removes the service, the tasks, the encoder registration, the values left in the adapter keys, the policy keys, the PATH entries, `C:\Program Files\amdgpu-wddm` and the certificates. It reads no removal record of upstream's and runs no state archive step.
+Added. `install` checks before any change that the board starts clean: no other bc250kmd package, no service key and no `pending.bin`. It then copies the tools, trusts our certificate, sets `TdrDelay` and the router's policy keys, runs the state worker's `prepare` and stages the package with `DiInstallDriverW` as a set. Windows installs it on the GPU at the next shutdown.
+Added. `install -NoStateSteps` leaves out the state worker, for the board test of a start without the state steps. A removal record of an earlier driver stops the install until `-CarryOver` or `-NoStateSteps` says what to do with its settings.
+Added. `finish` runs after the restart. It checks the bound package and the loaded driver file, runs the state worker's `ack`, sets the GPU audio function's interrupt, the ADL folders on the PATH and the H.264 encoder registration, and carries over `fan auto store` and `RecordRecentLaunches` 0 from the install of bc250-windows.
+Added. The install registers no confirmation tasks, no control app, no EFI stage and no extras. It writes its own record in `C:\ProgramData\bc250-windows-driver`.
+Added. `build.ps1` makes the bundle that goes to the board: the package, the certificate, `install.ps1`, four tools from the release zip, the license files and `bundle.json` with each file's SHA-256.
+Added. The README says how to build, and how to use the bundle on the board.
+
+Changelog: 10-12-2026 19:42:26
+
+Added. Two rules in `CLAUDE.md`: the install, the remove and the driver run on a BC-250 only, never on the development machine, and the driver's tools go into `C:\Program Files\amdgpu-wddm\tools`.
+
+Changelog: 10-12-2026 19:37:23
+
+Added. The driver carries its own version: upstream's four numbers with our label, `0.7.216.115-bc250.1`. Windows' file version stays 40.7.216.115, as upstream's user-mode files have it.
+Added. The package's INF names the device `BC-250 GPU (bc250-windows-driver)`, and its build comment names this project.
+
+Changelog: 10-12-2026 19:35:00
+
+Added. `build.ps1` makes the driver package: upstream's `payload\kmd` from the release zip of the same tag, with our `bc250kmd.sys`, the eight AMD firmware files, a new catalog and the signature of the certificate `CN=BC-250 driver test signing`. The certificate's public part is written beside the package.
+
+Changelog: 10-12-2026 19:28:50
+
+Added. `build.ps1` builds `bc250kmd.sys` from upstream's source at tag v0.7.216.115-tester.39v3. It downloads the source at the pinned commit, applies the patches and compiles with MSVC 14.44.35207. It makes no catalog and no signature yet.
+Added. `patches/0001-no-safeguards.patch` takes out the boot-loop guard, the desktop path closure, the clock closure for its three reasons and the graphics core fallback. Every start writes `UnconfirmedStarts` 0 and marks the boot confirmed.
+Added. `patches/0002-build-name-the-compiler.patch` gives upstream's build script a `-MsvcVersion` parameter.
+Added. `.gitattributes` keeps text files LF and leaves patch files unconverted.
+
+Changelog: 10-12-2026 18:57:06
+
+Added. The project's own rules, in `CLAUDE.md`.

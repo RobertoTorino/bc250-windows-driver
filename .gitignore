@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The build's downloads and output are beside the repository, not in it (build.ps1), so they need no line here.
+
+# Never in the repository: a signing key, and the AMD firmware files.
+*.pfx
+*.p12
+*.pvk
+*.key
+*.snk
+/amdgpu/
+cyan_skillfish2_*.bin
+
+# A bundle or a driver package copied into the checkout
+/bundle/
+/out/
+*.sys
+*.cat
+*.cer
+
+# Python: the venv of the wiki and the checks, and its caches
+/.venv/
+/.venv-*/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# MkDocs output, and the cache of its privacy plugin
+/site/
+.cache/
+
+# Editors and the OS
+/.idea/
+.vscode/
+*.log
+*~
+*.swp
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store

@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Everything this project depends on, and nothing of another project. tools/check_deps.py reads it.
+#   name     the dependency
+#   use      what the project uses it for
+#   pin      the version the project names. "any" means the project names none.
+#   files    where the pin is written, when it is written in this repository
+#   pattern  a regular expression with one group, which finds the pin in each of those files
+#   newer    where the checker looks for a newer version: "releases:<owner>/<repository>" and
+#            "tags:<owner>/<repository>" on GitHub, "pypi:<package>", or nothing
+#   watch    who says when a newer version is out: "checker", "Dependabot" or "by hand"
+#   have     how the checker finds it on this computer: "command:<program>", "podman" (also the one in WSL),
+#            "venv:<package>" in the project's venv, or "build" for what build.ps1 -Check looks for
+#   address  a download address that must answer, with {pin} for the pin
+#   cve      the package to ask OSV.dev about, as "<ecosystem>:<package>"
+
+[[dep]]
+name = "amdgpu-wddm"
+address = "https://github.com/D-Ogi/amdgpu-wddm/releases/tag/{pin}"
+use = "Upstream's source and release zip, which the build downloads"
+pin = "v0.7.216.115-tester.39v3"
+files = ["build.ps1"]
+pattern = "^\\$Tag = '([^']+)'"
+newer = "releases:D-Ogi/amdgpu-wddm"
+watch = "checker"
+
+[[dep]]
+name = "linux-firmware"
+address = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"
+use = "The eight AMD firmware files that the build puts in the driver package"
+pin = "2b8daaf611fbade74f26a5b58ec1defe6a02f5e0"
+files = ["build.ps1"]
+pattern = "^\\$FirmwareCommit = '([^']+)'"
+watch = "by hand"
+
+[[dep]]
+name = "MSVC"
+have = "build"
+use = "The compiler of the kernel driver"
+pin = "14.44.35207"
+files = ["build.ps1"]
+pattern = "^\\$Msvc = '([^']+)'"
+watch = "by hand"
+
+[[dep]]
+name = "Windows SDK and WDK"
+have = "build"
+use = "Headers, libraries, Inf2Cat and signtool"
+pin = "10.0.26100.0"
+files = ["build.ps1"]
+pattern = "^\\$KitVersion = '([^']+)'"
+watch = "by hand"
+
+[[dep]]
+name = "PowerShell 7"
+have = "command:pwsh"
+use = "Runs the build"
+pin = "any"
+watch = "by hand"
+
+[[dep]]
+name = "Windows PowerShell 5.1"
+use = "Runs the install on the board"
+pin = "any"
+watch = "by hand"
+
+[[dep]]
+name = "git"
+have = "command:git"
+use = "Applies the patches"
+pin = "any"
+watch = "by hand"
+
+[[dep]]
+name = "Python"
+have = "command:python"
+use = "Fetches the firmware, and runs the checks and the tests"
+pin = "3.12"
+files = [".github/workflows/ci.yml", ".github/workflows/docs.yml", ".github/workflows/upstream.yml"]
+pattern = 'python-version: "([^"]+)"'
+watch = "by hand"
+
+[[dep]]
+name = "LanguageTool"
+address = "https://languagetool.org/download/LanguageTool-{pin}.zip"
+cve = "Maven:org.languagetool:languagetool-core"
+use = "Spelling and grammar in the text check"
+pin = "6.6"
+files = ["tools/text_check.py"]
+pattern = '^LT_VERSION = "([^"]+)"'
+newer = "tags:languagetool-org/languagetool"
+watch = "checker"
+
+[[dep]]
+name = "Fedora"
+address = "https://registry.fedoraproject.org/v2/fedora/manifests/{pin}"
+use = "The base image of the text check's container"
+pin = "44"
+files = ["tools/text_check/Containerfile"]
+pattern = '^FROM registry\.fedoraproject\.org/fedora:(\S+)'
+watch = "by hand"
+
+[[dep]]
+name = "OpenJDK"
+use = "Runs LanguageTool in the container"
+pin = "25"
+files = ["tools/text_check/Containerfile"]
+pattern = 'java-(\d+)-openjdk-headless'
+watch = "by hand"
+
+[[dep]]
+name = "podman"
+have = "podman"
+use = "Runs the text check's container"
+pin = "any"
+watch = "by hand"
+
+[[dep]]
+name = "mkdocs-material"
+have = "venv:mkdocs-material"
+cve = "PyPI:mkdocs-material"
+use = "The wiki's theme"
+pin = "any"
+files = ["requirements-dev.txt"]
+pattern = '^mkdocs-material()$'
+newer = "pypi:mkdocs-material"
+watch = "checker"
+
+[[dep]]
+name = "mkdocs"
+have = "venv:mkdocs"
+cve = "PyPI:mkdocs"
+use = "Builds the wiki"
+pin = ">=1.6,<2"
+files = ["requirements-dev.txt"]
+pattern = '^mkdocs([<>=][^\s#]*)'
+newer = "pypi:mkdocs"
+watch = "checker"
+
+[[dep]]
+name = "pytest"
+have = "venv:pytest"
+cve = "PyPI:pytest"
+use = "Runs the tests"
+pin = "any"
+files = ["requirements-dev.txt"]
+pattern = '^pytest()$'
+newer = "pypi:pytest"
+watch = "checker"
+
+[[dep]]
+name = "Inter"
+use = "The wiki's text font"
+pin = "any"
+files = ["mkdocs.yml"]
+pattern = '^\s+text: Inter()$'
+watch = "by hand"
+
+[[dep]]
+name = "JetBrains Mono"
+use = "The wiki's code font"
+pin = "any"
+files = ["mkdocs.yml"]
+pattern = '^\s+code: JetBrains Mono()$'
+watch = "by hand"
+
+[[dep]]
+name = "actions/checkout"
+cve = "GitHub Actions:actions/checkout"
+use = "CI and the wiki's publication"
+pin = "v7"
+files = [".github/workflows/ci.yml", ".github/workflows/docs.yml", ".github/workflows/upstream.yml"]
+pattern = 'uses: actions/checkout@(\S+)'
+newer = "releases:actions/checkout"
+watch = "Dependabot"
+
+[[dep]]
+name = "actions/setup-python"
+cve = "GitHub Actions:actions/setup-python"
+use = "CI and the wiki's publication"
+pin = "v7"
+files = [".github/workflows/ci.yml", ".github/workflows/docs.yml", ".github/workflows/upstream.yml"]
+pattern = 'uses: actions/setup-python@(\S+)'
+newer = "releases:actions/setup-python"
+watch = "Dependabot"
+
+[[dep]]
+name = "actions/upload-pages-artifact"
+cve = "GitHub Actions:actions/upload-pages-artifact"
+use = "The wiki's publication"
+pin = "v5"
+files = [".github/workflows/docs.yml"]
+pattern = 'uses: actions/upload-pages-artifact@(\S+)'
+newer = "releases:actions/upload-pages-artifact"
+watch = "Dependabot"
+
+[[dep]]
+name = "actions/deploy-pages"
+cve = "GitHub Actions:actions/deploy-pages"
+use = "The wiki's publication"
+pin = "v5"
+files = [".github/workflows/docs.yml"]
+pattern = 'uses: actions/deploy-pages@(\S+)'
+newer = "releases:actions/deploy-pages"
+watch = "Dependabot"
