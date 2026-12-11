@@ -1,3 +1,7 @@
+Changelog: 11-12-2026 22:12:24
+
+Added. The wiki's Development page says how to move the pin to a new release of upstream's.
+
 Changelog: 11-12-2026 17:42:10
 
 Added. The pin moves to upstream's v0.7.216.116-tester.39v4, which changes the kernel driver. The driver's version is `0.7.216.116-bc250.1`. Both patches apply unchanged, and the package's INF differs only in its version.

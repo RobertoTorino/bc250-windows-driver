@@ -164,6 +164,34 @@ Then look at the wiki while you write:
 
 A patch keeps the line endings of the file it changes. `.gitattributes` tells git not to convert it.
 
+## Move the pin
+
+The build takes one release of upstream's and no other: [the pin](build.md#the-pin).
+To move the pin is to name a new release of upstream's there. The next build then uses that release.
+The pin moves only when the new release changes the driver.
+
+1. Check that the patches apply to the new release's commit. Nothing in the repository changes for this:
+
+    ```
+    pwsh -File build.ps1 -PatchesOnly -TryCommit <the commit of upstream's new tag>
+    ```
+
+2. In `build.ps1`, change the pin:
+    - `$Tag` to the new tag, such as `v0.7.216.117-tester.39v5`
+    - `$Commit` to the commit that tag names
+    - `$UpstreamVersion` to the tag without its `v`
+    - `$Build` back to `1`, for the first build of the new pin
+    - `$ReleaseSha256` to the SHA-256 of upstream's release zip, from the `nagi-update.json` of that release
+3. Change the tag in the other files that name it:
+    - `tools/deps.toml`, the line `pin =`
+    - `docs/dependencies.md`, the row of amdgpu-wddm
+    - line 3 of each patch in `patches`
+4. Add an entry to `CHANGELOG` that starts with `Added.`, names the new tag and says that the patches apply.
+5. Run choice 2 of the build's menu, then choice 3. The build stops when upstream's source names another firmware
+   commit than `$FirmwareCommit`.
+6. Test the new driver on the board.
+7. Release it with choices 8 and 9, as [A release](#a-release) describes.
+
 ## The development machine
 
 - PowerShell 7 and Windows PowerShell
