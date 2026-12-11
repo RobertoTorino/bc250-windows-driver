@@ -24,9 +24,9 @@
 param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$PatchesOnly, [switch]$Check, [switch]$Menu, [string]$TryCommit = '')
 $ErrorActionPreference = 'Stop'
 # The pin. Commit is the one upstream's tag names. Msvc is the compiler version, as VC\Tools\MSVC names its folder.
-$Tag = 'v0.7.216.115-tester.39v3'
-$Commit = 'be1248bd8c00f3ba9223ef9c1b0d16e2d84b9f13'
-$UpstreamVersion = '0.7.216.115-tester.39v3'
+$Tag = 'v0.7.216.116-tester.39v4'
+$Commit = '1b9a657f348b91edde8ed83515a821b7f4c3b6aa'
+$UpstreamVersion = '0.7.216.116-tester.39v4'
 if ($TryCommit) {
   if (-not $PatchesOnly) { throw '-TryCommit goes with -PatchesOnly: only the pinned commit is built' }
   if ($TryCommit -notmatch '\A[0-9a-f]{40}\z') { throw "-TryCommit takes a full commit ID, 40 hexadecimal characters" }
@@ -44,7 +44,7 @@ $KitVersion = '10.0.26100.0'
 $FirmwareCommit = '2b8daaf611fbade74f26a5b58ec1defe6a02f5e0'
 # Upstream's release zip of the same tag, for the user-mode files. The SHA-256 is the one in its nagi-update.json.
 $ReleaseZip = Join-Path $Root "ref\amdgpu-wddm-release\amdgpu-wddm-tester-$UpstreamVersion.zip"
-$ReleaseSha256 = '7C811BA2F93591965DFBCE13DF5E98DBEEAC7FD202F55BEDF8B80B4AF97D690D'
+$ReleaseSha256 = 'B49C5CB4B615A61856624E1C2DA6D9791A8F7BEC0D33355DF8F69603EA4B5CD1'
 $CertSubject = 'CN=BC-250 driver test signing'
 
 $Zip = Join-Path $Root "ref\amdgpu-wddm-$Commit.zip"

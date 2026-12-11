@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the repository against its own rules (CLAUDE.md). It reads files and changes nothing:
     python tools/check_repo.py
-- every text file opens with the SPDX line of the project's license (rule 14), CHANGELOG excepted
-- every text file is LF (rule 25); a patch is excepted, since it carries the line endings of the file it changes
-- upstream's two Required Notice lines are in each file that must carry them (rule 15)
-- CHANGELOG has the form of rule 24
-- no signing key and no AMD firmware file is among the files (rules 17 and 18)
+- every text file opens with the SPDX line of the project's license (rule 15), CHANGELOG excepted
+- every text file is LF (rule 26); a patch is excepted, since it carries the line endings of the file it changes
+- upstream's two Required Notice lines are in each file that must carry them (rule 16)
+- CHANGELOG has the form of rule 25
+- no signing key and no AMD firmware file is among the files (rules 18 and 19)
 The files are the ones git knows or would add: tracked, and untracked but not ignored.
 Exit code 0 when nothing is wrong, 1 with one line per problem otherwise.
 """

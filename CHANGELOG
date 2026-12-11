@@ -1,3 +1,11 @@
+Changelog: 11-12-2026 17:42:10
+
+Added. The pin moves to upstream's v0.7.216.116-tester.39v4, which changes the kernel driver. The driver's version is `0.7.216.116-bc250.1`. Both patches apply unchanged, and the package's INF differs only in its version.
+
+Changelog: 11-12-2026 16:48:01
+
+Added. Rule 1 in `CLAUDE.md`: the work starts with a check of upstream's changes. The rules after it are numbered one higher, and `tools/check_repo.py` names the new numbers.
+
 Changelog: 11-12-2026 01:06:19
 
 Fixed. The menu's line that says which driver the GPU runs shows black on orange.

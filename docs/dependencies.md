@@ -11,7 +11,7 @@ Where the pin is `any`, the project names no version.
 <!-- dependencies: begin -->
 | Dependency | Used for | Pin | Pinned in | Newer versions |
 | --- | --- | --- | --- | --- |
-| amdgpu-wddm | Upstream's source and release zip, which the build downloads | `v0.7.216.115-tester.39v3` | `build.ps1` | `check_deps.py --newer` |
+| amdgpu-wddm | Upstream's source and release zip, which the build downloads | `v0.7.216.116-tester.39v4` | `build.ps1` | `check_deps.py --newer` |
 | linux-firmware | The eight AMD firmware files that the build puts in the driver package | `2b8daaf611fbade74f26a5b58ec1defe6a02f5e0` | `build.ps1` | by hand |
 | MSVC | The compiler of the kernel driver | `14.44.35207` | `build.ps1` | by hand |
 | Windows SDK and WDK | Headers, libraries, Inf2Cat and signtool | `10.0.26100.0` | `build.ps1` | by hand |
