@@ -79,6 +79,9 @@ A driver package for Windows is a set of files, not one file. The bundle holds:
 - `install.ps1`
 - `install.cmd`, which opens the install's menu when you double-click it
 - `tools`, with `bc250kmd_cli.exe`, `bc250control.dll`, `vulkaninfo.exe` and `amdgpu-state-installer.exe`
+- `redist`, with LunarG's Vulkan Runtime installer from upstream's release zip
+- `board`, with `restart-log.ps1` and `refresh-test.ps1` for [tests on the board](board-tests.md). The install leaves
+  them out.
 - upstream's `LICENSE.md`, `NOTICE`, `THIRD-PARTY.md` and `licenses`
 - `bundle.json`, the list of every file with its SHA-256
 

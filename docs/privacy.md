@@ -18,12 +18,24 @@ It writes two files on the board, in `C:\ProgramData\bc250-windows-driver`:
 - `install.log`, every line the script showed
 - `record.json`, what the install changed
 
-Both stay on the board. The log names the board's devices, driver packages, certificates and settings.
+Both stay on the board until `remove`, which takes the folder away.
+`status` and `remove` write their logs into the bundle folder instead.
+The logs name the board's devices, driver packages, certificates and settings.
 It can hold a path with the name of your Windows account, such as a shortcut the remove took away.
 Read the log before you share it.
 
 `finish` turns off the record of recent launches that upstream's control library keeps for your user.
 It also deletes that list when it is there.
+
+The scripts for [tests on the board](board-tests.md) send nothing anywhere either:
+
+- `restart-log.ps1` writes the driver's log to `C:\ProgramData\bc250-windows-driver\restart-log`.
+- `refresh-test.ps1` writes its log to `%LOCALAPPDATA%\bc250-windows-driver\refresh-test`.
+- `freeze-watch.ps1` runs on another PC of yours. It connects to the board over SSH, and writes its two logs on that PC.
+- `footprint.ps1` writes its pictures beside itself, in the bundle's `board` folder. A picture holds the whole
+  registry of the board and of every account.
+
+The driver's log names the board's devices and settings. Read it before you share it.
 
 ## On the development machine
 

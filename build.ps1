@@ -24,9 +24,9 @@
 param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$PatchesOnly, [switch]$Check, [switch]$Menu, [string]$TryCommit = '')
 $ErrorActionPreference = 'Stop'
 # The pin. Commit is the one upstream's tag names. Msvc is the compiler version, as VC\Tools\MSVC names its folder.
-$Tag = 'v0.7.216.116-tester.39v4'
-$Commit = '1b9a657f348b91edde8ed83515a821b7f4c3b6aa'
-$UpstreamVersion = '0.7.216.116-tester.39v4'
+$Tag = 'v0.7.216.117-tester.39v5'
+$Commit = '06ed42694ed640df2e4ab6edec6438e5b79edc15'
+$UpstreamVersion = '0.7.216.117-tester.39v5'
 if ($TryCommit) {
   if (-not $PatchesOnly) { throw '-TryCommit goes with -PatchesOnly: only the pinned commit is built' }
   if ($TryCommit -notmatch '\A[0-9a-f]{40}\z') { throw "-TryCommit takes a full commit ID, 40 hexadecimal characters" }
@@ -44,7 +44,7 @@ $KitVersion = '10.0.26100.0'
 $FirmwareCommit = '2b8daaf611fbade74f26a5b58ec1defe6a02f5e0'
 # Upstream's release zip of the same tag, for the user-mode files. The SHA-256 is the one in its nagi-update.json.
 $ReleaseZip = Join-Path $Root "ref\amdgpu-wddm-release\amdgpu-wddm-tester-$UpstreamVersion.zip"
-$ReleaseSha256 = 'B49C5CB4B615A61856624E1C2DA6D9791A8F7BEC0D33355DF8F69603EA4B5CD1'
+$ReleaseSha256 = 'E177AC16408591F0CA7B13A5148693F3F3710AE019EB76F70EEDD6BEBE02D19C'
 $CertSubject = 'CN=BC-250 driver test signing'
 
 $Zip = Join-Path $Root "ref\amdgpu-wddm-$Commit.zip"
@@ -251,6 +251,9 @@ Copy-Item $Pkg (Join-Path $Bundle 'package') -Recurse
 Copy-Item (Join-Path $Out 'bc250-driver-test-signing.cer') $Bundle
 Copy-Item (Join-Path $PSScriptRoot 'install.ps1') $Bundle
 Copy-Item (Join-Path $PSScriptRoot 'install.cmd') $Bundle
+# Our scripts for tests on the board, in a folder of their own: the install copies only the driver's tools.
+New-Item -ItemType Directory -Force (Join-Path $Bundle 'board') | Out-Null
+foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
 $files = "amdgpu-wddm-tester-$UpstreamVersion/files/"
 $tools = 'bc250kmd_cli.exe', 'bc250control.dll', 'vulkaninfo.exe', 'amdgpu-state-installer.exe'
 $z = [IO.Compression.ZipFile]::OpenRead($ReleaseZip)
@@ -259,6 +262,7 @@ try {
     if (-not $e.FullName.StartsWith($files)) { continue }
     $rel = $e.FullName.Substring($files.Length)
     if ($rel.StartsWith('payload/tools/') -and $tools -contains $rel.Substring(14)) { $to = Join-Path $Bundle "tools\$($rel.Substring(14))" }
+    elseif ($rel -match '\Apayload/redist/VulkanRT-X64-[0-9.]+-Installer\.exe\z') { $to = Join-Path $Bundle "redist\$($rel.Substring(15))" }
     elseif ($rel -in 'LICENSE.md', 'NOTICE', 'THIRD-PARTY.md' -or $rel.StartsWith('licenses/')) { $to = Join-Path $Bundle $rel.Replace('/', '\') }
     else { continue }
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
@@ -266,6 +270,13 @@ try {
   }
 } finally { $z.Dispose() }
 foreach ($t in $tools) { if (-not (Test-Path (Join-Path $Bundle "tools\$t"))) { throw "$ReleaseZip holds no payload/tools/$t" } }
+# LunarG's Vulkan Runtime installer, which upstream's release carries: Windows has no Vulkan loader of its own, and
+# four of the driver's libraries load vulkan-1.dll. The install runs it when a loader is missing or older.
+$loader = @(Get-ChildItem (Join-Path $Bundle 'redist') -Filter 'VulkanRT-X64-*-Installer.exe' -File -ErrorAction SilentlyContinue)
+if ($loader.Count -ne 1) { throw "$ReleaseZip holds $($loader.Count) Vulkan Runtime installers in payload/redist, not 1" }
+$loaderVersion = $loader[0].VersionInfo.FileVersion
+if ($loader[0].Name -ne "VulkanRT-X64-$loaderVersion-Installer.exe") { throw "$($loader[0].Name) has the file version $loaderVersion" }
+"  Vulkan loader: $($loader[0].Name)"
 # The install checks every file against this list before it changes anything. The product version is the one the
 # INF gives the driver, which the state worker must be told.
 if ($inf -notmatch '(?m)^PackageProductVersion = "([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"') { throw 'bc250kmd.inf: no PackageProductVersion' }
@@ -276,7 +287,9 @@ $list = foreach ($f in Get-ChildItem $Bundle -Recurse -File | Where-Object { $_.
 $record = [ordered]@{ schema = 1; version = $Version; upstream_tag = $Tag; upstream_commit = $Commit; product_version = $product
   inf_sha256 = (Get-FileHash (Join-Path $Bundle 'package\bc250kmd.inf') -Algorithm SHA256).Hash
   sys_sha256 = (Get-FileHash (Join-Path $Bundle 'package\bc250kmd.sys') -Algorithm SHA256).Hash
-  certificate_thumbprint = $cert.Thumbprint; files = @($list) }
+  certificate_thumbprint = $cert.Thumbprint
+  vulkan_loader = [ordered]@{ path = "redist/$($loader[0].Name)"; version = $loaderVersion }
+  files = @($list) }
 [IO.File]::WriteAllText((Join-Path $Bundle 'bundle.json'), ($record | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
 "bundle: $Bundle, $(@($list).Count) files and install.ps1"
 # One file to carry to the board: the bundle folder as a zip, with the folder as its top entry.

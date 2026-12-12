@@ -22,6 +22,7 @@ tools/text_check/             LanguageTool's container recipe, and the list of k
 tools/deps.toml               the list of the project's dependencies
 tools/check_deps.py           the checks of that list: what is there, newer versions, known vulnerabilities
 tools/release.ps1             the two release steps: commit and push, and tag and publish
+tools/board/                  the scripts for tests on the board, which the install leaves out
 tools/mkdocs/disclaimer.py    the disclaimer's one text, and the hook that puts it in the wiki
 tools/tests/                  the tests of the license, the disclaimer and the Privacy page
 LICENSE.md                    the license's text

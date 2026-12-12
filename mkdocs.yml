@@ -48,6 +48,7 @@ nav:
   - Build: build.md
   - Install: install.md
   - Remove: remove.md
+  - Board tests: board-tests.md
   - Development: development.md
   - Dependencies: dependencies.md
   - Privacy: privacy.md

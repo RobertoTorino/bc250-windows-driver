@@ -1,6 +1,6 @@
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.116-tester.39v4.
+Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.117-tester.39v5.
 They take out the boot-loop guard, the desktop path closure, the clock closure and the graphics core fallback.
 Every start counts as confirmed.
 

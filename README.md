@@ -76,7 +76,7 @@ It writes its log and its record in `C:\ProgramData\bc250-windows-driver`.
 - the EFI stage
 - the confirmation tasks
 - system tuning, HIP and the models
-- the Vulkan loader and the Visual C++ runtime, which `status` reports
+- the Visual C++ runtime, which the driver does not need
 
 ## License
 

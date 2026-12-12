@@ -109,6 +109,8 @@ Without a removal record the install starts from clean settings and needs no swi
 
 ## What install changes
 
+- It runs LunarG's Vulkan Runtime installer from the bundle's `redist` folder, when `vulkan-1.dll` is missing or
+  older in `System32` or `SysWOW64`. It first checks LunarG's signature. A newer loader stays as it is.
 - It copies the four tools to `C:\Program Files\amdgpu-wddm\tools`, with upstream's license files beside them.
 - It trusts our certificate in the computer's Root and TrustedPublisher stores.
 - It sets `TdrDelay` to 10 and writes down the value it replaced.
@@ -127,7 +129,18 @@ Without a removal record the install starts from clean settings and needs no swi
 - It runs `bc250kmd_cli fan auto store`.
 - It turns off the record of recent launches for your user.
 
-It also reports the Vulkan loader and the Visual C++ runtime, which it does not install.
+`fan auto store` gives the fan back to the board's own curve, the BIOS's Fan Setting.
+The driver's own curve has a load boost: after a fast rise in temperature it runs the fan at full speed for about a
+minute, also at 40 °C. The driver still reads the fan and the temperatures, but no longer sets the fan.
+`bc250kmd_cli fan curve standard store` puts the driver's curve back.
+
+It also reports the Vulkan loader and the Visual C++ runtime.
+The driver needs the Vulkan loader, `vulkan-1.dll`. Windows has none of its own.
+Four of the driver's libraries load it: Direct3D 11 in 64 and 32 bits, the desktop path and OpenGL.
+`install` brings it, and winget offers it too, as `KhronosGroup.VulkanRT`.
+The loader has no uninstaller. Our record names the folders that had no loader before the install, and `remove`
+deletes the loader's files there again. A loader that was there before stays.
+The driver does not need the Visual C++ runtime. No file of the bundle imports it, and the install leaves it out.
 
 ## The log and the record
 

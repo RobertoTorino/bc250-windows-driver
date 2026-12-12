@@ -44,7 +44,7 @@ release:
 - the core and CU unlocks
 - system tuning, HIP and the models
 - wallpapers, the start picture and upscaling
-- the Vulkan loader and the Visual C++ runtime, which `status` reports
+- the Visual C++ runtime, which the driver does not need
 
 ## What comes from upstream unchanged
 

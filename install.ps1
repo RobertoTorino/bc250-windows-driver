@@ -13,9 +13,10 @@
 #       certificates and the folder C:\Program Files\amdgpu-wddm. The GPU falls back to Microsoft Basic Display
 #       Adapter. Restart the board afterward.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 install [-NoStateSteps] [-CarryOver]
-#       puts the tools and the certificate on the board and stages the driver package. The GPU changes to it at the
-#       next restart. -NoStateSteps leaves out the two steps of upstream's state worker. -CarryOver accepts the
-#       settings of a removed driver that the state worker finds.
+#       installs the Vulkan loader when it is missing or older, puts the tools and the certificate on the board
+#       and stages the driver package. The GPU changes to it at the next restart. -NoStateSteps leaves out the two
+#       steps of upstream's state worker. -CarryOver accepts the settings of a removed driver that the state worker
+#       finds.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 finish
 #       after the restart: checks that the GPU runs our driver, then finishes the settings.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 repair
@@ -51,6 +52,10 @@ $Worker = Join-Path $ToolsDir 'amdgpu-state-installer.exe'
 $DataDir = Join-Path $env:ProgramData 'bc250-windows-driver'
 $RecordPath = Join-Path $DataDir 'record.json'
 $LogPath = Join-Path $DataDir 'install.log'
+# Only install, finish and repair write into the data folder on the board. remove takes that folder away, and status
+# changes nothing, so their logs go into the bundle folder. The menu itself writes no log: each choice logs its own.
+if ($Action -in @('remove', 'status')) { $LogPath = Join-Path $Here ($Action + '-' + (Get-Date).ToString('yyyyMMdd-HHmmss') + '.log') }
+if ($Action -eq 'menu') { $LogPath = $null }
 $RepairPath = Join-Path $DataDir 'repair.json'
 $Repairing = $false
 $DriverData = $(if ($env:DriverData) { $env:DriverData } else { Join-Path $env:SystemRoot 'System32\drivers\DriverData' })
@@ -83,8 +88,10 @@ function Format-Lines([string]$Text) {
   return ,$lines
 }
 function Write-Log([string]$Text) {
+  if (-not $LogPath) { return }
   try {
-    if (-not (Test-Path -LiteralPath $DataDir)) { [void][IO.Directory]::CreateDirectory($DataDir) }
+    $folder = Split-Path -Parent $LogPath
+    if (-not (Test-Path -LiteralPath $folder)) { [void][IO.Directory]::CreateDirectory($folder) }
     [IO.File]::AppendAllText($LogPath, ((Get-Date).ToString('s') + ' ' + $Text + "`r`n"))
   } catch { }
 }
@@ -156,15 +163,25 @@ function Test-TestSigning {
   return ([string]$o -match 'TESTSIGNING')
 }
 # Every bc250kmd.inf package in the driver store: its published name, and the SHA-256 of its INF.
+# From pnputil, not from DISM: Get-WindowsDriver needs a DISM session, and on a board where DISM's host fails
+# (0x80040154, class not registered) it fails after minutes. pnputil lists one package per block of "name: value"
+# lines. The names are in the language of Windows, so a package is found by its values: the published name oemN.inf,
+# the original name bc250kmd.inf, and the version as "<date> <four numbers>".
 function Get-StorePackages {
+  $n = Invoke-Native 'pnputil.exe' @('/enum-drivers')
+  if ($n.code -ne 0) { throw "pnputil /enum-drivers failed with exit code $($n.code)" }
   $rows = @()
-  foreach ($p in @(Get-WindowsDriver -Online -ErrorAction Stop)) {
-    if ([IO.Path]::GetFileName([string]$p.OriginalFileName) -ine 'bc250kmd.inf') { continue }
-    $published = [string]$p.Driver
-    if ($published -notmatch '\Aoem[0-9]+\.inf\z') { throw "the driver store names '$published' for a bc250kmd package" }
-    $inf = Join-Path (Join-Path $env:windir 'INF') $published
+  foreach ($block in @(([string]$n.text -replace "`r", '') -split "`n[ `t]*`n")) {
+    $values = @($block -split "`n" | Where-Object { $_ -match ':' } | ForEach-Object { $_.Substring($_.IndexOf(':') + 1).Trim() })
+    if (-not @($values | Where-Object { $_ -ieq 'bc250kmd.inf' }).Count) { continue }
+    $published = @($values | Where-Object { $_ -match '\Aoem[0-9]+\.inf\z' })
+    if ($published.Count -ne 1) { throw "pnputil lists a bc250kmd package without one published name oemN.inf" }
+    $ver = @($values | Where-Object { $_ -match '\A(\S+)\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\z' } | Select-Object -First 1)
+    $date = ''; $version = ''
+    if ($ver.Count -and $ver[0] -match '\A(\S+)\s+(\S+)\z') { $date = $Matches[1]; $version = $Matches[2] }
+    $inf = Join-Path (Join-Path $env:windir 'INF') $published[0]
     $sha = $(if (Test-Path -LiteralPath $inf -PathType Leaf) { Get-Sha256 $inf } else { $null })
-    $rows += [pscustomobject]@{ published = $published; version = [string]$p.Version; date = [string]$p.Date; inf_sha256 = $sha }
+    $rows += [pscustomobject]@{ published = $published[0]; version = $version; date = $date; inf_sha256 = $sha }
   }
   return $rows
 }
@@ -251,6 +268,176 @@ function Get-AdapterLeftovers {
     }
   }
   return $rows
+}
+
+# ---- traces: everything of the driver that can be on the board ---------------------------------------------------
+# Four sources leave files and keys: our install, the driver package (its INF), the driver while it runs, and
+# upstream's installer on a board that had it. remove takes away all of them, and Get-Traces is how remove and status
+# check that nothing is left. The user-mode drivers keep caches in each account's %LOCALAPPDATA%: amdgpu-wddm, and
+# the Mesa shader cache of hosted RADV. They also write logs in %TEMP% when their diagnostics are on.
+$UserFolders = @('AppData\Local\amdgpu-wddm', 'AppData\Local\mesa_shader_cache', 'AppData\Local\mesa_shader_cache_db',
+  'AppData\Local\bc250-windows-driver', 'AppData\Local\bc250-windows')
+# Upstream's installer data and the user-mode drivers' game logs, the driver's state and board memory, the driver's
+# own logs in its service state folder, the folders of the earlier test scripts, and upstream's old firmware folder.
+# C:\BC250 itself belongs to the ACPI fix and stays.
+$MachineFolders = @((Join-Path $env:ProgramData 'amdgpu-wddm'), (Join-Path $DriverData 'amdgpu-wddm'),
+  (Join-Path $env:windir "ServiceState\$Service"), (Join-Path $env:ProgramData 'bc250-windows'), 'C:\BC250\firmware')
+# The task of tools\board\restart-log.ps1, which reads the driver's log.
+$BoardTasks = @('bc250 restart log')
+function Get-BoardTasks { return @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $BoardTasks -contains $_.TaskName }) }
+# Every account's profile, the system accounts' included, from the list Windows keeps.
+function Get-Profiles {
+  $rows = @()
+  foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) {
+    $p = [string](Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue).ProfileImagePath
+    if ($p) { $rows += [pscustomobject]@{ sid = $k.PSChildName; path = [Environment]::ExpandEnvironmentVariables($p) } }
+  }
+  return $rows
+}
+function Get-TempFiles([string]$Folder) {
+  return @(Get-ChildItem -LiteralPath $Folder -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\Aamdgpu[-_]wddm' } | ForEach-Object { $_.FullName })
+}
+# Runs $Body with each account's registry root: a hive that is loaded in place, another one loaded for the call and
+# unloaded after it. $Body gets $null as the root when a hive cannot be loaded.
+function Invoke-UserHives([scriptblock]$Body) {
+  foreach ($p in @(Get-Profiles)) {
+    $root = "Registry::HKEY_USERS\$($p.sid)"
+    if (Test-Path -LiteralPath $root) { & $Body $p $root; continue }
+    $hive = Join-Path $p.path 'NTUSER.DAT'
+    if (-not (Test-Path -LiteralPath $hive -PathType Leaf)) { continue }
+    $n = Invoke-Native 'reg.exe' @('load', 'HKU\bc250-windows-driver', $hive)
+    if ($n.code -ne 0) { & $Body $p $null; continue }
+    try { & $Body $p 'Registry::HKEY_USERS\bc250-windows-driver' }
+    finally {
+      [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+      [void](Invoke-Native 'reg.exe' @('unload', 'HKU\bc250-windows-driver'))
+    }
+  }
+}
+# A path into a bc250kmd package in the driver store, or into the install root.
+function Test-OurDriverPath([string]$Text) {
+  return ($Text -match '(?i)\\DriverStore\\FileRepository\\bc250kmd\.inf_' -or $Text.StartsWith($InstallRoot + '\', [StringComparison]::OrdinalIgnoreCase))
+}
+# Vulkan registrations of the driver outside the adapter's key: upstream's older installs wrote its ICD there.
+function Get-RegistrationLeftovers {
+  $rows = @()
+  foreach ($k in 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers', 'HKLM:\SOFTWARE\WOW6432Node\Khronos\Vulkan\Drivers',
+                 'HKLM:\SOFTWARE\Khronos\Vulkan\ImplicitLayers', 'HKLM:\SOFTWARE\WOW6432Node\Khronos\Vulkan\ImplicitLayers') {
+    $item = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+    if ($item) { foreach ($n in $item.GetValueNames()) { if (Test-OurDriverPath $n) { $rows += [pscustomobject]@{ key = $k; name = $n } } } }
+  }
+  return $rows
+}
+# Keys of the package that stay empty in an adapter's key after the package went: the INF's CopyToVmWhenNewer
+# subkeys, and its Parameters\DefaultsV2. Windows' own display.inf writes none of them. An adapter that still runs
+# the driver is left alone.
+function Get-AdapterKeyLeftovers {
+  $rows = @()
+  foreach ($k in @(Get-ChildItem -LiteralPath $ClassKey -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '\A[0-9]{4}\z' })) {
+    if ([string](Read-Values $k.PSPath)['DriverDesc'] -like 'BC-250 GPU*') { continue }
+    foreach ($sub in 'CopyToVmWhenNewer', 'CopyToVmWhenNewerWow64') {
+      $s = Get-Item -LiteralPath "$($k.PSPath)\$sub" -ErrorAction SilentlyContinue
+      if ($s -and $s.ValueCount -eq 0 -and $s.SubKeyCount -eq 0) { $rows += "$($k.PSPath)\$sub" }
+    }
+    if (Test-Path -LiteralPath "$($k.PSPath)\Parameters\DefaultsV2") { $rows += "$($k.PSPath)\Parameters\DefaultsV2" }
+  }
+  return $rows
+}
+# The Vulkan loader's files that our install put on the board: only in a folder that had no loader before it.
+$LoaderAll = @('vulkan-1.dll', 'vulkan-1-999-0-0-0.dll', 'vulkaninfo.exe', 'vulkaninfo-1-999-0-0-0.exe')
+function Get-OurLoaderFiles {
+  $rec = Read-Record
+  if (-not $rec -or -not $rec.PSObject.Properties['vulkan_loader'] -or -not $rec.vulkan_loader -or -not $rec.vulkan_loader.ran) { return @() }
+  $out = @()
+  foreach ($d in 'System32', 'SysWOW64') {
+    if ($rec.vulkan_loader.before.$d) { continue }
+    foreach ($f in $LoaderAll) { $p = Join-Path $env:windir "$d\$f"; if (Test-Path -LiteralPath $p) { $out += $p } }
+  }
+  return $out
+}
+function Format-Key([string]$Path) { return ($Path -replace '\AMicrosoft\.PowerShell\.Core\\Registry::', '' -replace '\AHKEY_LOCAL_MACHINE', 'HKLM' -replace '\AHKLM:', 'HKLM') }
+function Get-Traces {
+  $t = New-Object System.Collections.ArrayList
+  foreach ($p in @(Get-StorePackages)) { [void]$t.Add("driver package $($p.published), version $($p.version)") }
+  foreach ($d in @(Get-ChildItem -LiteralPath $Repository -Directory -Filter 'bc250kmd.inf_*' -ErrorAction SilentlyContinue)) { [void]$t.Add("folder $($d.FullName)") }
+  foreach ($k in @($ServiceKey, $SoftwareKey, $SoftwareKeyWow)) { if (Test-Path -LiteralPath $k) { [void]$t.Add("key $(Format-Key $k)") } }
+  $mft = Get-MftKeys
+  foreach ($k in @($mft.com, $mft.transform, $mft.membership)) { if (Test-Path -LiteralPath $k) { [void]$t.Add("key $(Format-Key $k)") } }
+  foreach ($v in @(Get-AdapterLeftovers) + @(Get-RegistrationLeftovers)) { [void]$t.Add("value $(Format-Key $v.key)\$($v.name)") }
+  foreach ($k in @(Get-AdapterKeyLeftovers)) { [void]$t.Add("key $(Format-Key $k)") }
+  foreach ($e in @((Get-MachinePath).value -split ';' | Where-Object { Test-OurPathEntry $_ })) { [void]$t.Add("PATH entry $e") }
+  foreach ($x in @(Get-Tasks) + @(Get-BoardTasks)) { [void]$t.Add("scheduled task $($x.TaskName)") }
+  if ((Read-Values $RunOnceKey).Contains('amdgpu-wddm-installer')) { [void]$t.Add('RunOnce entry amdgpu-wddm-installer') }
+  foreach ($c in @(Get-Certificates)) { [void]$t.Add("certificate $($c.thumbprint) in $($c.store)") }
+  foreach ($f in @($InstallRoot, $DataDir) + $MachineFolders) { if (Test-Path -LiteralPath $f) { [void]$t.Add("folder $f") } }
+  foreach ($f in @(Get-TempFiles (Join-Path $env:windir 'Temp'))) { [void]$t.Add("file $f") }
+  foreach ($p in @(Get-Profiles)) {
+    foreach ($s in $UserFolders) { $f = Join-Path $p.path $s; if (Test-Path -LiteralPath $f) { [void]$t.Add("folder $f") } }
+    foreach ($f in @(Get-TempFiles (Join-Path $p.path 'AppData\Local\Temp'))) { [void]$t.Add("file $f") }
+  }
+  Invoke-UserHives {
+    param($p, $root)
+    if (-not $root) { [void]$t.Add("not readable: the registry of $($p.path)") }
+    elseif (Test-Path -LiteralPath "$root\Software\amdgpu-wddm") { [void]$t.Add("key HKU\$($p.sid)\Software\amdgpu-wddm") }
+  }
+  foreach ($f in @(Get-OurLoaderFiles)) { [void]$t.Add("file $f") }
+  return @($t)
+}
+# Deletes files and folders as SYSTEM, in a one-time scheduled task that is removed again at once: the driver's state
+# folder lets only SYSTEM write, and the system accounts' profiles need it too. A file in use cannot go now: the task
+# marks it, and everything in a folder that is left, for deletion at the next restart. Windows deletes them then,
+# before any program starts. The task's script and its answer are in the bundle folder while it runs.
+# Returns the task's result code, and for each path: removed, restart (it goes at the restart) or failed.
+function Remove-AsSystem([string[]]$Paths) {
+  $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+  $file = Join-Path $Here "remove-task-$stamp.ps1"
+  $answer = Join-Path $Here "remove-task-$stamp.txt"
+  $list = (@($Paths) | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ",`n  "
+  $body = @"
+Add-Type -Namespace Bc250 -Name Native -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string from, string to, int flags);'
+# What a folder holds, the deepest first. A link is not followed.
+function Get-Inside([string]`$Dir) {
+  foreach (`$c in @(Get-ChildItem -LiteralPath `$Dir -Force -ErrorAction SilentlyContinue)) {
+    if (`$c.PSIsContainer -and -not (`$c.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Get-Inside `$c.FullName }
+    `$c.FullName
+  }
+}
+`$result = foreach (`$p in @(
+  $list)) {
+  Remove-Item -LiteralPath `$p -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path -LiteralPath `$p)) { "removed|`$p"; continue }
+  `$all = @()
+  if (Test-Path -LiteralPath `$p -PathType Container) { `$all += @(Get-Inside `$p) }
+  `$all += `$p
+  `$ok = `$true
+  foreach (`$i in `$all) { if (-not [Bc250.Native]::MoveFileEx(`$i, [NullString]::Value, 4)) { `$ok = `$false } }
+  if (`$ok) { "restart|`$p" } else { "failed|`$p" }
+}
+[IO.File]::WriteAllLines('$($answer -replace "'", "''")', [string[]]@(`$result))
+"@
+  [IO.File]::WriteAllText($file, $body, (New-Object Text.UTF8Encoding $true))
+  $name = 'bc250-windows-driver remove'
+  $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $a = New-ScheduledTaskAction -Execute $exe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$file`""
+  $state = @{}
+  $result = $null
+  try {
+    Register-ScheduledTask -TaskName $name -Action $a -User 'NT AUTHORITY\SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName $name
+    $deadline = (Get-Date).AddSeconds(120)
+    do {
+      Start-Sleep -Milliseconds 500
+      $now = [string](Get-ScheduledTask -TaskName $name).State
+      $result = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
+    } while (($now -eq 'Running' -or $result -eq 267011) -and (Get-Date) -lt $deadline)
+    if (Test-Path -LiteralPath $answer) {
+      foreach ($l in [IO.File]::ReadAllLines($answer)) { $i = $l.IndexOf('|'); if ($i -gt 0) { $state[$l.Substring($i + 1)] = $l.Substring(0, $i) } }
+    }
+  } finally {
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $file, $answer -Force -ErrorAction SilentlyContinue
+  }
+  return @{ code = $result; state = $state }
 }
 function Read-Record {
   if (-not (Test-Path -LiteralPath $RecordPath)) { return $null }
@@ -372,6 +559,11 @@ function Show-Status {
   } else { Say "  upstream's installer record: absent" }
   $rec = Read-Record
   Say "  our record ${RecordPath}: $(if ($rec) { "phase $($rec.phase), state steps $($rec.state_steps)" } else { 'absent' })"
+
+  Step 'Everything of the driver on the board'
+  $all = @(Get-Traces)
+  if (-not $all.Count) { Say '  nothing' }
+  foreach ($l in $all) { Say "  $l" }
   Say-Next 'Status read. Nothing on the board was changed.'
 }
 
@@ -455,11 +647,11 @@ function Invoke-Remove {
   }
 
   Step 'Policy keys'
-  if (-not (Test-Path -LiteralPath $DataDir)) { [void][IO.Directory]::CreateDirectory($DataDir) }
+  # The copy goes into the bundle folder, which is not part of the install.
   $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
   foreach ($k in @(@($SoftwareKey, 'software'), @($SoftwareKeyWow, 'software-wow'))) {
     if (-not (Test-Path -LiteralPath $k[0])) { continue }
-    $copy = Join-Path $DataDir "$stamp-$($k[1]).reg"
+    $copy = Join-Path $Here "removed-$stamp-$($k[1]).reg"
     $n = Invoke-Native 'reg.exe' @('export', ($k[0] -replace '\AHKLM:', 'HKLM'), $copy, '/y')
     if ($n.code -ne 0) { Say "  NOT removed: $($k[0]): the copy to $copy failed: $($n.text)"; continue }
     Remove-Item -LiteralPath $k[0] -Recurse -Force
@@ -495,16 +687,96 @@ function Invoke-Remove {
     catch { Say "  NOT removed from $($c.store): $($c.thumbprint): $($_.Exception.Message)" }
   }
 
-  if (Test-Path -LiteralPath $RecordPath) { Remove-Item -LiteralPath $RecordPath -Force }
-  Step 'What stays'
-  Say '  test signing: as it is'
-  $files = @(Get-StateFiles)
-  Say "  the state files in ${StateDir}: $(if ($files.Count) { (@($files | ForEach-Object { $_.Name }) -join ', ') } else { 'none' })"
-  Say "  $(Join-Path $env:ProgramData 'amdgpu-wddm'): $(if (Test-Path -LiteralPath (Join-Path $env:ProgramData 'amdgpu-wddm')) { 'kept, upstream''s installer data' } else { 'absent' })"
-  Say '  the per-user data: HKCU\Software\amdgpu-wddm and %LOCALAPPDATA%\amdgpu-wddm'
-  Say '  the Vulkan loader and the Visual C++ runtime'
+  Step 'Registrations of the driver in Windows'
+  foreach ($k in @(Get-AdapterKeyLeftovers)) {
+    try { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction Stop; Say "  removed $(Format-Key $k)" }
+    catch { Say "  NOT removed: $(Format-Key $k): $($_.Exception.Message)" }
+    # A Parameters key that DefaultsV2 leaves empty goes too.
+    $parent = Split-Path -Parent $k
+    if ((Split-Path -Leaf $parent) -eq 'Parameters') {
+      $pk = Get-Item -LiteralPath $parent -ErrorAction SilentlyContinue
+      if ($pk -and $pk.ValueCount -eq 0 -and $pk.SubKeyCount -eq 0) { Remove-Item -LiteralPath $parent -Force; Say "  removed $(Format-Key $parent)" }
+    }
+  }
+  foreach ($v in @(Get-RegistrationLeftovers)) {
+    try { Remove-ItemProperty -LiteralPath $v.key -Name $v.name -ErrorAction Stop; Say "  removed $(Format-Key $v.key)\$($v.name)" }
+    catch { Say "  NOT removed: $(Format-Key $v.key)\$($v.name): $($_.Exception.Message)" }
+  }
+
+  Step 'The task of the board test scripts'
+  $bt = @(Get-BoardTasks)
+  if (-not $bt.Count) { Say '  none' }
+  foreach ($x in $bt) {
+    try { Unregister-ScheduledTask -TaskName $x.TaskName -Confirm:$false -ErrorAction Stop; Say "  removed the task '$($x.TaskName)'" }
+    catch { Say "  NOT removed: the task '$($x.TaskName)': $($_.Exception.Message)" }
+  }
+
+  Step 'Settings of every account'
+  Invoke-UserHives {
+    param($p, $root)
+    if (-not $root) { Say "  NOT read: the registry of $($p.path)"; return }
+    $k = "$root\Software\amdgpu-wddm"
+    if (-not (Test-Path -LiteralPath $k)) { return }
+    try { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction Stop; Say "  removed HKU\$($p.sid)\Software\amdgpu-wddm ($($p.path))" }
+    catch { Say "  NOT removed: HKU\$($p.sid)\Software\amdgpu-wddm: $($_.Exception.Message)" }
+  }
+
+  Step 'Files of the driver: data, caches, logs and the Vulkan loader'
+  $rec = Read-Record
+  if ($rec -and $rec.PSObject.Properties['vulkan_loader'] -and $rec.vulkan_loader -and $rec.vulkan_loader.ran) {
+    foreach ($d in 'System32', 'SysWOW64') { if ($rec.vulkan_loader.before.$d) { Say "  the Vulkan loader in $d stays: version $($rec.vulkan_loader.before.$d) was there before our install" } }
+  } elseif (Test-Path -LiteralPath (Join-Path $env:windir 'System32\vulkan-1.dll')) { Say '  the Vulkan loader stays: our install did not put it on the board' }
+  $paths = @($MachineFolders | Where-Object { Test-Path -LiteralPath $_ })
+  $paths += @(Get-TempFiles (Join-Path $env:windir 'Temp'))
+  foreach ($p in @(Get-Profiles)) {
+    $paths += @($UserFolders | ForEach-Object { Join-Path $p.path $_ } | Where-Object { Test-Path -LiteralPath $_ })
+    $paths += @(Get-TempFiles (Join-Path $p.path 'AppData\Local\Temp'))
+  }
+  $paths += @(Get-OurLoaderFiles)
+  $atRestart = @()
+  if (-not $paths.Count) { Say '  none' }
+  else {
+    $r = Remove-AsSystem $paths
+    Say "  deleted as SYSTEM, task result $($r.code)"
+    foreach ($p in $paths) {
+      if (-not (Test-Path -LiteralPath $p)) { Say "  removed: $p" }
+      elseif ($r.state[$p] -eq 'restart') { Say "  in use, goes at the restart: $p"; $atRestart += $p }
+      else { Say "  NOT removed: $p" }
+    }
+  }
+
+  # The check comes before our data folder goes: the record in it names what our install put on the board, such as
+  # the Vulkan loader. Without it, the check would not see those files.
+  Step 'What is left'
+  $left = @(Get-Traces | Where-Object { $_ -ne "folder $DataDir" })
+  if (-not $left.Count) { Say '  nothing of the driver is left on the board' }
+  foreach ($l in $left) {
+    if ($atRestart -contains ($l -replace '\A(file|folder) ', '')) { Say "  LEFT, goes at the restart: $l" } else { Say "  LEFT: $l" }
+  }
+
+  # Our own data folder goes last: the install's log, its record and the repair record. It stays while anything else
+  # is left, because the next remove needs the record. A repair keeps it, because its record says which part comes
+  # next.
+  if ($script:Repairing) { if (Test-Path -LiteralPath $RecordPath) { Remove-Item -LiteralPath $RecordPath -Force } }
+  else {
+    Step 'Our data folder'
+    if (-not (Test-Path -LiteralPath $DataDir)) { Say "  no $DataDir" }
+    elseif ($left.Count) { Say "  kept $DataDir`: the next remove needs the record in it"; $left += @("folder $DataDir") }
+    else {
+      try { Remove-Item -LiteralPath $DataDir -Recurse -Force -ErrorAction Stop; Say "  removed $DataDir" }
+      catch { Say "  NOT removed: ${DataDir}: $($_.Exception.Message)"; $left += @("folder $DataDir") }
+    }
+  }
   Say ''
-  if (-not $script:Repairing) { Say-Next "Removed. Restart the board now$(if ($restart) { ' (Windows asked for it)' }). The GPU then runs on Microsoft Basic Display Adapter." }
+  Say '  not ours, and as it was: test signing, and the Visual C++ runtime'
+  Say "  the log of this remove: $LogPath"
+  Say ''
+  if ($script:Repairing) { return }
+  if ($left.Count) {
+    $what = if ($left.Count -eq 1) { '1 thing is left' } else { "$($left.Count) things are left" }
+    Say-Next "Removed, but $what. Restart the board now, then run remove again. A file in use goes at the restart."
+  }
+  else { Say-Next "Removed. Nothing of the driver is left. Restart the board now$(if ($restart) { ' (Windows asked for it)' }). The GPU then runs on Microsoft Basic Display Adapter." }
 }
 
 # ---- install: before the restart ------------------------------------------------------------------------------
@@ -548,6 +820,53 @@ namespace Bc250WindowsDriver {
   }
   # DIIRFLAG_INSTALL_AS_SET: Windows stages the package now and installs it on the device at the next shutdown.
   return [Bc250WindowsDriver.DeferredDriver]::Stage($Directory, [uint32]0x40)
+}
+
+# The Vulkan loader, vulkan-1.dll: 64-bit in System32, 32-bit in SysWOW64. Windows has none of its own, and four of
+# the driver's libraries load it. The bundle carries LunarG's Vulkan Runtime installer from upstream's release.
+# It runs only when a loader is missing or older than the one it brings. By upstream's installer: /S runs it
+# silently, it never replaces a newer loader, and it replaces a loader in use at the next start. Its exit codes are
+# not documented, so the files decide the result. It has no uninstaller. Our record names the folders that had no
+# loader before it ran, and remove deletes the loader's files there again.
+$LoaderFiles = @('System32\vulkan-1.dll', 'SysWOW64\vulkan-1.dll')
+function Get-LoaderVersion([string]$File) {
+  $p = Join-Path $env:windir $File
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+  $i = (Get-Item -LiteralPath $p).VersionInfo
+  return New-Object Version $i.FileMajorPart, $i.FileMinorPart, $i.FileBuildPart, $i.FilePrivatePart
+}
+function Get-LoaderNeeds([version]$Shipped) {
+  return @($LoaderFiles | Where-Object { $v = Get-LoaderVersion $_; $null -eq $v -or $v -lt $Shipped })
+}
+function Invoke-VulkanLoader($Rec) {
+  $vl = $Bundle.vulkan_loader
+  if (-not $vl) { Say '  this bundle holds no Vulkan loader installer'; return }
+  $shipped = [version]$vl.version
+  foreach ($f in $LoaderFiles) { $v = Get-LoaderVersion $f; Say "  ${f}: $(if ($v) { $v } else { 'absent' })" }
+  if (-not @(Get-LoaderNeeds $shipped).Count) { Say "  both are $shipped or newer: nothing to install"; return }
+  $exe = Join-Path $Here ($vl.path -replace '/', '\')
+  $sig = Get-AuthenticodeSignature -LiteralPath $exe
+  if ([string]$sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch '\ACN="?LunarG, Inc\."?,') {
+    Stop-Here "the signature of $($vl.path) is '$($sig.Status)', not a valid one of LunarG, Inc. The loader was not installed. Run remove to take the rest away."
+  }
+  # What was there before, written down before the run: a resumed install keeps the first record.
+  if (-not $Rec.PSObject.Properties['vulkan_loader'] -or -not $Rec.vulkan_loader) {
+    $before = [ordered]@{}
+    foreach ($d in 'System32', 'SysWOW64') { $v = Get-LoaderVersion "$d\vulkan-1.dll"; $before[$d] = $(if ($v) { [string]$v } else { $null }) }
+    Set-RecordValue $Rec 'vulkan_loader' ([pscustomobject]@{ version = [string]$shipped; ran = $true; before = [pscustomobject]$before })
+    Save-Record $Rec
+  }
+  Say "  running $($vl.path) /S, signed by LunarG, Inc."
+  $p = Start-Process -FilePath $exe -ArgumentList '/S' -PassThru -WindowStyle Hidden
+  if (-not $p.WaitForExit(300000)) { Say '  WARNING: the installer did not end within 5 minutes' }
+  else { Say "  the installer ended with exit code $($p.ExitCode)" }
+  $pending = @()
+  try { $pending = @((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction Stop).PendingFileRenameOperations | Where-Object { $_ -match '(?i)\\(System32|SysWOW64)\\vulkan-1\.dll\z' }) } catch { }
+  foreach ($f in $LoaderFiles) { $v = Get-LoaderVersion $f; Say "  ${f}: $(if ($v) { $v } else { 'absent' })" }
+  $left = @(Get-LoaderNeeds $shipped)
+  if (-not $left.Count) { Say "  the Vulkan loader is $shipped or newer" }
+  elseif ($pending.Count) { Say '  Windows replaces the loader at the next restart, which the install needs anyway' }
+  else { Say "  WARNING: $($left -join ' and ') is still missing or older than $shipped. Direct3D 11, OpenGL and the desktop path need it. Run install again, or install KhronosGroup.VulkanRT with winget." }
 }
 
 function Invoke-Install {
@@ -613,6 +932,9 @@ function Invoke-Install {
       phase = 'prepared'; state_steps = $stateSteps; state_phase = 'none'; transaction = [guid]::NewGuid().ToString('N') }
     Save-Record $rec
   }
+
+  Step 'The Vulkan loader'
+  Invoke-VulkanLoader $rec
 
   Step 'Windows settings the driver needs'
   # Windows resets the graphics after 2 seconds without an answer. Upstream's release sets 10, and so do we.

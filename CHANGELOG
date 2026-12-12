@@ -1,3 +1,37 @@
+Changelog: 12-12-2026 03:45:00
+
+Fixed. The driver writes its own logs in `C:\Windows\ServiceState\bc250kmd`. `remove` now takes that folder away and names it in its check, and `footprint.ps1` now lists `C:\Windows\ServiceState`.
+
+Changelog: 12-12-2026 03:21:34
+
+Fixed. `remove` missed the Vulkan loader in its check at the end, because it deleted the record that names the loader first. On the board, `vulkan-1.dll` was in use, stayed, and was not named. The check now runs before our data folder goes. The data folder, with the record, stays while anything else is left, so the next `remove` still knows the loader. A file in use is marked for deletion at the next restart, with all that is left in its folder. The last line now counts one thing left in the singular.
+
+Changelog: 12-12-2026 02:42:33
+
+Fixed. `footprint.ps1 take` ran for over 18 minutes without an end. Its heavy work is now a small C# helper that Windows PowerShell compiles: listing files, reading the registry export, sorting and comparing. A registry export of 1.2 million lines now takes seconds. It shows how many lines and seconds each part took. The list of services no longer stops the script with an error.
+
+Changelog: 12-12-2026 02:18:25
+
+Fixed. `remove` leaves nothing of the driver on the board. It now also takes away the driver's state and board memory, `C:\ProgramData\amdgpu-wddm`, the per-account settings and caches of every account, the Mesa shader cache, the driver's logs in the `Temp` folders, empty keys of the package in the adapter's key, Vulkan registrations of the driver, the task of `restart-log.ps1`, the Vulkan loader when our install put it there, and our own data folder. It deletes protected files as SYSTEM, in a one-time task. It ends with a check that names anything left, and `status` runs the same check. `remove` and `status` write their logs into the bundle folder. `install` records which folders had a Vulkan loader before it.
+
+Added. `tools/board/footprint.ps1` takes a picture of the board and compares two pictures, as the proof that `remove` leaves nothing.
+
+Changelog: 12-12-2026 01:43:15
+
+Fixed. `install.ps1` lists the driver packages with `pnputil /enum-drivers` instead of DISM. On the test board DISM's host failed with 0x80040154, so `remove` stopped after about two minutes at the driver packages, before it changed them.
+
+Changelog: 12-12-2026 00:55:48
+
+Added. The bundle carries LunarG's Vulkan Runtime installer from upstream's release zip, in `redist`. `install` runs it when `vulkan-1.dll` is missing or older in `System32` or `SysWOW64`, after it checks LunarG's signature. Four of the driver's libraries need the loader, and Windows has none of its own.
+
+Changelog: 12-12-2026 00:34:59
+
+Added. Three scripts for tests on the board, in `tools/board`: `freeze-watch.ps1`, `restart-log.ps1` and `refresh-test.ps1`. The build puts the last two in the bundle's `board` folder, which the install leaves out. The wiki has a Board tests page for them. The Install page says why `finish` sets the fan, and that the driver needs the Vulkan loader but not the Visual C++ runtime.
+
+Changelog: 11-12-2026 23:17:18
+
+Added. The pin moves to upstream's v0.7.216.117-tester.39v5, which changes the kernel driver. The driver's version is `0.7.216.117-bc250.1`. Both patches apply unchanged.
+
 Changelog: 11-12-2026 22:12:24
 
 Added. The wiki's Development page says how to move the pin to a new release of upstream's.
