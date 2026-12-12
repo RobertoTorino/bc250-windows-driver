@@ -7,18 +7,19 @@
 </div>
 <div class="home-hero__text" markdown>
 # bc250-windows-driver { .home-hero__lead }
-<p class="home-hero__claim">The BC-250's GPU driver for Windows, built without upstream's safeguards.</p>
+<p class="home-hero__claim">Fast build of the BC-250's GPU driver for Windows.</p>
 <div class="home-hero__intro" markdown>
 This project builds the BC-250's GPU driver for Windows from the source of
 [D-Ogi/amdgpu-wddm](https://github.com/D-Ogi/amdgpu-wddm).
-It builds the kernel driver `bc250kmd.sys` without upstream's safeguards.
-It installs the driver with an install of its own.
+It only builds the kernel driver `bc250kmd.sys` and uses its own installer.
+You need bc250-windows for a safe install of the driver package.
 
-!!! warning "No safeguards"
+!!! warning "Backups and Restore points"
 
-    The driver has no boot-loop guard and no automatic fallbacks.
-    A start that fails is not caught.
-    Make a restorable backup of the board before every install.
+    Make a restore point before every install.
+    Make a backup of the board before every install.
+    Read the install and backup chapters in the Wiki.
+    
 </div>
 </div>
 </section>
@@ -31,7 +32,7 @@ It installs the driver with an install of its own.
 <div class="home-card" markdown>
 #### :material-hammer-wrench: Build
 
-[Build](build.md) says how the driver package is made on the development machine.
+[Build](build.md) says how the driver package is made.
 </div>
 <div class="home-card" markdown>
 #### :material-tray-arrow-down: Install
@@ -65,11 +66,20 @@ It installs the driver with an install of its own.
 <section class="home-section home-section--light" markdown>
 <div class="home-section__inner home-split" markdown>
 <div markdown>
+## Chosen approach
+
+After many hours of testing we concluded the driver is very stable and decided for an approach that:
+- only builds the driver and builds the driver fast
+- makes a driver installation simple and quick
+- uses our own safe driver installation app
+- leaves absolutely nothing behind after an uninstall
+</div>
+
+<div markdown>
 ## What the build leaves out
+The patches in `patches` take the following out of the kernel driver:
 
-The patches in `patches` take these safeguards out of the kernel driver:
-
-- the boot-loop guard, which refuses the driver after 2 unconfirmed starts
+- the boot-loop guard
 - the desktop path closure
 - the clock closure
 - the graphics core fallback
@@ -90,7 +100,7 @@ The install puts the driver on the board, and the tools the driver needs. It lea
 release:
 
 - the control app
-- the EFI stage, `bc250-stage.efi`
+- the EFI stage
 - the confirmation tasks
 - the core and CU unlocks
 - system tuning, HIP and the models
@@ -107,6 +117,26 @@ release:
 
 Only `bc250kmd.sys` is built from source. The user-mode files of the driver package come unchanged from upstream's
 release zip of the same tag. So do the four tools the install copies.
+
+<section class="home-section home-section--accent" markdown>
+<div class="home-section__inner" markdown>
+## What you need
+
+Most that is left out of upstream's release has safe alternatives in the bc-250-windows release:
+
+- driver installation app
+- Windows suite
+- it's own EFI stage
+- safe Core and CU unlocks
+- system tuning
+- wallpapers
+- logging
+- and more
+
+[Install](install.md){ .md-button .md-button--primary }
+[Remove](remove.md){ .md-button }
+</div>
+</section>
 
 ## Disclaimer
 

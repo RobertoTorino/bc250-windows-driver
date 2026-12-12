@@ -5,8 +5,7 @@ The BC-250's GPU driver for Windows, built from the source of
 [D-Ogi/amdgpu-wddm](https://github.com/D-Ogi/amdgpu-wddm) without its safeguards.
 The repository holds patches, a build script and an install of its own. It holds no copy of upstream's source.
 
-The driver has no boot-loop guard and no automatic fallbacks. A start that fails is not caught.
-Keep a restorable backup of the board before every install.
+Always make a restorepoint and keep a restorable backup of the board before every install.
 
 ## Build
 
@@ -30,53 +29,15 @@ The build needs:
 - Python and git
 - a code-signing certificate `CN=BC-250 driver test signing` in the user's certificate store
 
-The build only makes files. The driver never runs on the development machine.
+The build only makes files. The driver only installs and runs on a BC-250 board.
 
 ## Install on the board
 
-Copy the bundle's zip to the BC-250 and unpack it. Test signing must be on.
-Double-click `install.cmd` for a menu with the steps below. Each step is also a command, in PowerShell as an
-administrator in the bundle folder.
-
-1. Read what is on the board. This changes nothing, and writes only the script's log.
-
-    ```
-    powershell -ExecutionPolicy Bypass -File install.ps1 status
-    ```
-
-2. Remove an earlier bc250kmd driver, upstream's or ours. Then restart the board.
-
-    ```
-    powershell -ExecutionPolicy Bypass -File install.ps1 remove
-    ```
-
-3. Install. The GPU changes to the driver at the next restart. Then restart the board.
-
-    ```
-    powershell -ExecutionPolicy Bypass -File install.ps1 install
-    ```
-
-4. Wait about 2 minutes after the start. Then finish the settings.
-
-    ```
-    powershell -ExecutionPolicy Bypass -File install.ps1 finish
-    ```
-
-`install` stops before any change when the board does not start clean, and says why.
-Two switches change what it does:
-
-- `-NoStateSteps` leaves out the two steps of upstream's state worker. The driver then makes its own settings store.
-- `-CarryOver` takes over the settings of a removed driver, when the state worker finds its removal record.
+Coming soon
 
 The script refuses on a computer without the BC-250's GPU, PCI `1002:13FE`.
 It writes its log and its record in `C:\ProgramData\bc250-windows-driver`.
 
-## What the install leaves out
-
-- the control app
-- the EFI stage
-- the confirmation tasks
-- system tuning, HIP and the models
 
 ## License
 

@@ -4,7 +4,7 @@
 
 # Board tests
 
-The driver has no safeguards. A test that freezes the board or stops a start leaves little behind by itself.
+A test that freezes the board or stops a start leaves little behind by itself.
 Four scripts keep a record, bring the picture back, or prove what `remove` leaves. None of them is part of the
 install.
 
