@@ -1,0 +1,49 @@
+{#- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -#}
+{#- The wiki's home page: docs/index.md in full-width sections, without the sidebars, and a footer of links. -#}
+{% extends "main.html" %}
+
+{% block site_nav %}{% endblock %}
+
+{% block container %}
+  <div class="md-content home" data-md-component="content">
+    <article class="md-typeset home__article">
+      {{ page.content }}
+    </article>
+  </div>
+{% endblock %}
+
+{% block footer %}
+  <footer class="md-footer home-footer">
+    <div class="home-footer__inner md-grid">
+      <a class="home-footer__brand" href="{{ '.' | url }}">
+        <img src="{{ config.theme.logo | url }}" alt="" width="48" height="48">
+        <span>{{ config.site_name }}</span>
+      </a>
+      <nav class="home-footer__columns" aria-label="Footer">
+        <div>
+          <h4>Repository</h4>
+          <a href="{{ config.repo_url }}">GitHub</a>
+          <a href="{{ config.repo_url }}/issues">Issues</a>
+        </div>
+        <div>
+          <h4>Wiki</h4>
+          <a href="{{ 'build/' | url }}">Build</a>
+          <a href="{{ 'install/' | url }}">Install</a>
+          <a href="{{ 'remove/' | url }}">Remove</a>
+          <a href="{{ 'board-tests/' | url }}">Board tests</a>
+        </div>
+        <div>
+          <h4>Project</h4>
+          <a href="{{ 'development/' | url }}">Development</a>
+          <a href="{{ 'dependencies/' | url }}">Dependencies</a>
+        </div>
+        <div>
+          <h4>Policies</h4>
+          <a href="{{ 'privacy/' | url }}">Privacy</a>
+          <a href="{{ '.' | url }}#license">License</a>
+          <a href="{{ '.' | url }}#disclaimer">Disclaimer</a>
+        </div>
+      </nav>
+    </div>
+  </footer>
+{% endblock %}

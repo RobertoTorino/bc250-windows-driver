@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- A placeholder for an icon that is not drawn yet: the wiki's logo and favicon, and the icon at the top of a page. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Placeholder">
+  <rect x="4" y="4" width="120" height="120" rx="22" fill="#001c40" stroke="#bbdaff" stroke-width="4" stroke-dasharray="12 8"/>
+  <path d="M34 88l20-26 14 17 10-12 16 21z" fill="#7285b7"/>
+  <circle cx="84" cy="46" r="9" fill="#7285b7"/>
+</svg>

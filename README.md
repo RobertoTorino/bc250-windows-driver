@@ -11,6 +11,7 @@ Keep a restorable backup of the board before every install.
 ## Build
 
 On the development machine, double-click `build.cmd`. It opens a menu with the build and its checks.
+`dashboard.cmd` opens the same tools in a window, a tile each.
 The build is also a command, in PowerShell 7:
 
 ```
@@ -76,7 +77,6 @@ It writes its log and its record in `C:\ProgramData\bc250-windows-driver`.
 - the EFI stage
 - the confirmation tasks
 - system tuning, HIP and the models
-- the Visual C++ runtime, which the driver does not need
 
 ## License
 

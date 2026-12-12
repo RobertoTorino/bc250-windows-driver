@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
+![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
+
 # Build
 
 The build runs on the development machine. It only makes files. It installs nothing, and the driver never runs

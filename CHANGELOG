@@ -1,3 +1,17 @@
+Changelog: 12-12-2026 04:18:55
+
+Added. The project has a dashboard: `dashboard.cmd` opens a window with a tile for each tool, written in PowerShell with WPF as `tools/dashboard.ps1`. It has 16 tiles in five groups: Build, Checks, Dependencies, Release, and Wiki and files. The tiles of Build, Checks and Dependencies show their output in the window's log, one at a time, with a Stop button. The release steps and the wiki open in a console window of their own. The build's menu stays and runs the same commands. `tools/dashboard.ps1 -List` lists the tiles without a window, and `tools/tests/test_dashboard.py` runs it. The Development page has a section on the dashboard. The window has not run on Windows yet.
+
+Fixed. Two code blocks in the wiki opened and closed with a stray letter, on the Development page before "The wiki" and on the Dependencies page under "Did upstream change". Everything after them showed as code, and the links to those sections found no heading. The Development page also named an empty value where it means `$Build`.
+
+Changelog: 12-12-2026 04:04:14
+
+Fixed. The project named a runtime of Microsoft's that has nothing to do with the driver. Every mention is gone: from the README, from the wiki's Home, Install and Remove pages, and from an older entry of this file. `install.ps1` no longer reports that runtime's two files in `status` and at the end of `finish`, and `remove` no longer names it under what stays.
+
+Changelog: 12-12-2026 04:00:12
+
+Added. The wiki has a new design. The home page is in full-width sections, with cards, buttons and a footer of links, on `tools/mkdocs/overrides/home.html`. The header shows the project's icon and name, with the links GitHub and Wiki. Each page has an icon beside its title. The icons and pictures are placeholders, `docs/images/placeholder-icon.svg` and `placeholder-picture.svg`. The old `docs/images/icon.png` and `icon.webp` are gone. The hook `tools/mkdocs/home.py` names the home page's template, because the page's first line is its SPDX line. On the home page, Disclaimer now comes before License. The Development page describes the design.
+
 Changelog: 12-12-2026 03:45:00
 
 Fixed. The driver writes its own logs in `C:\Windows\ServiceState\bc250kmd`. `remove` now takes that folder away and names it in its check, and `footprint.ps1` now lists `C:\Windows\ServiceState`.
@@ -26,7 +40,7 @@ Added. The bundle carries LunarG's Vulkan Runtime installer from upstream's rele
 
 Changelog: 12-12-2026 00:34:59
 
-Added. Three scripts for tests on the board, in `tools/board`: `freeze-watch.ps1`, `restart-log.ps1` and `refresh-test.ps1`. The build puts the last two in the bundle's `board` folder, which the install leaves out. The wiki has a Board tests page for them. The Install page says why `finish` sets the fan, and that the driver needs the Vulkan loader but not the Visual C++ runtime.
+Added. Three scripts for tests on the board, in `tools/board`: `freeze-watch.ps1`, `restart-log.ps1` and `refresh-test.ps1`. The build puts the last two in the bundle's `board` folder, which the install leaves out. The wiki has a Board tests page for them. The Install page says why `finish` sets the fan, and that the driver needs the Vulkan loader.
 
 Changelog: 11-12-2026 23:17:18
 

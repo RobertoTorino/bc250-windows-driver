@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
+![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
+
 # Remove
 
 `remove` takes away every bc250kmd driver, upstream's or ours, and everything the driver left on the board.
@@ -66,7 +68,6 @@ board and run `remove` again. It takes away what is left and then the data folde
 These are not the driver's, and `remove` leaves them as they are:
 
 - test signing
-- the Visual C++ runtime
 - a Vulkan loader that was on the board before our install
 
 ## The log

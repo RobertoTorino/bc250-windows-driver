@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
+![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
+
 # Install
 
 The install runs on a BC-250 only. `install.ps1` refuses on a computer without the BC-250's GPU, PCI `1002:13FE`.
@@ -134,13 +136,12 @@ The driver's own curve has a load boost: after a fast rise in temperature it run
 minute, also at 40 °C. The driver still reads the fan and the temperatures, but no longer sets the fan.
 `bc250kmd_cli fan curve standard store` puts the driver's curve back.
 
-It also reports the Vulkan loader and the Visual C++ runtime.
+It also reports the Vulkan loader.
 The driver needs the Vulkan loader, `vulkan-1.dll`. Windows has none of its own.
 Four of the driver's libraries load it: Direct3D 11 in 64 and 32 bits, the desktop path and OpenGL.
 `install` brings it, and winget offers it too, as `KhronosGroup.VulkanRT`.
 The loader has no uninstaller. Our record names the folders that had no loader before the install, and `remove`
 deletes the loader's files there again. A loader that was there before stays.
-The driver does not need the Visual C++ runtime. No file of the bundle imports it, and the install leaves it out.
 
 ## The log and the record
 

@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
+![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
+
 # Privacy
 
 This project collects nothing about you. It has no accounts, statistics, analytics or crash reports.

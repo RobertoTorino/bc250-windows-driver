@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- A placeholder for a picture that is not made yet: the pictures on the home page. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750" role="img" aria-label="Placeholder">
+  <rect x="6" y="6" width="1188" height="738" rx="28" fill="#001c40" stroke="#bbdaff" stroke-width="6" stroke-dasharray="28 18"/>
+  <path d="M400 500l130-170 90 110 70-85 110 145z" fill="#7285b7"/>
+  <circle cx="735" cy="270" r="48" fill="#7285b7"/>
+</svg>

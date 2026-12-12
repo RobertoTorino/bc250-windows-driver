@@ -11,8 +11,9 @@ SOURCES = ["build.ps1", "install.ps1", "mkdocs.yml", "requirements-dev.txt", "to
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").glob("*.py")),
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").glob("*.ps1")),
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / ".github" / "workflows").glob("*.yml"))]
-# Hosts in addresses that nothing requests: the license's address in a notice, and the wiki's own address.
-LINKS = {"polyformproject.org", "robertotorino.github.io"}
+# Hosts in addresses that nothing requests: the license's address in a notice, the wiki's own address, and the
+# names of the two XML namespaces in the dashboard's window.
+LINKS = {"polyformproject.org", "robertotorino.github.io", "schemas.microsoft.com"}
 _HOST = re.compile(r"https?://([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 _IMAGE = re.compile(r"^FROM\s+([A-Za-z0-9.-]+\.[A-Za-z]{2,})/", re.M)
 _REQUEST = re.compile(r"Invoke-WebRequest|Invoke-RestMethod|WebClient|HttpClient|BitsTransfer|\bcurl\b|\bwget\b|"

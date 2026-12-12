@@ -12,11 +12,13 @@ plugins:
   - search
   - privacy                    # fonts are downloaded at build time and served from the wiki itself
 hooks:
+  - tools/mkdocs/home.py              # the home page's own template
   - tools/mkdocs/disclaimer.py        # the disclaimer, where a page holds its marker
 theme:
   name: material
-  logo: images/icon.webp
-  favicon: images/icon.png
+  custom_dir: tools/mkdocs/overrides
+  logo: images/placeholder-icon.svg       # a placeholder, until the project has its icon
+  favicon: images/placeholder-icon.svg
   font:
     text: Inter
     code: JetBrains Mono
@@ -29,6 +31,7 @@ theme:
     - toc.follow
     - search.highlight
     - content.code.copy
+    - content.tooltips         # a title shows as a rounded tooltip of the wiki's design, not the browser's
 extra_css:
   - stylesheets/wiki.css
 extra:
@@ -36,6 +39,7 @@ extra:
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html                 # the home page's sections
   - tables
   - toc:
       permalink: true
@@ -43,6 +47,9 @@ markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight
   - pymdownx.inlinehilite
+  - pymdownx.emoji:            # the symbols on the home page's cards
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 nav:
   - Home: index.md
   - Build: build.md

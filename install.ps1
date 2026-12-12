@@ -521,7 +521,7 @@ function Show-Status {
   $g = Read-Values $GraphicsKey
   Say "  TdrDelay: $(if ($g.Contains('TdrDelay')) { $g['TdrDelay'] } else { 'absent' })"
   foreach ($a in @(Get-AudioRows)) { Say "  GPU audio $($a.instance): MSISupported $(if ($null -eq $a.value) { 'absent' } else { $a.value })" }
-  foreach ($f in 'System32\vulkan-1.dll', 'SysWOW64\vulkan-1.dll', 'System32\vcruntime140.dll', 'System32\msvcp140.dll') {
+  foreach ($f in 'System32\vulkan-1.dll', 'SysWOW64\vulkan-1.dll') {
     $p = Join-Path $env:windir $f
     Say "  ${f}: $(if (Test-Path -LiteralPath $p) { (Get-Item -LiteralPath $p).VersionInfo.FileVersion } else { 'absent' })"
   }
@@ -768,7 +768,7 @@ function Invoke-Remove {
     }
   }
   Say ''
-  Say '  not ours, and as it was: test signing, and the Visual C++ runtime'
+  Say '  not ours, and as it was: test signing'
   Say "  the log of this remove: $LogPath"
   Say ''
   if ($script:Repairing) { return }
@@ -1115,7 +1115,7 @@ function Invoke-Finish {
   Say '  RecordRecentLaunches 0 for this account, and no list of started programs'
 
   Step 'What the driver''s programs need from Windows'
-  foreach ($f in 'System32\vulkan-1.dll', 'SysWOW64\vulkan-1.dll', 'System32\vcruntime140.dll', 'System32\msvcp140.dll') {
+  foreach ($f in 'System32\vulkan-1.dll', 'SysWOW64\vulkan-1.dll') {
     $p = Join-Path $env:windir $f
     Say "  ${f}: $(if (Test-Path -LiteralPath $p) { (Get-Item -LiteralPath $p).VersionInfo.FileVersion } else { 'ABSENT' })"
   }

@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 
+![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
+
 # Dependencies
 
 This page lists everything the project depends on. The list is `tools/deps.toml`, and the table below is written
@@ -76,8 +78,10 @@ driver.
 
 ### Did upstream change
 
-```npython tools/check_deps.py --upstream
-```n
+```
+python tools/check_deps.py --upstream
+```
+
 This compares the newest upstream release with the commit `build.ps1` pins. When upstream moved, it says:
 
 - how many commits and files changed
