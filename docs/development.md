@@ -33,6 +33,8 @@ tools/mkdocs/disclaimer.py    the disclaimer's one text, and the hook that puts 
 tools/mkdocs/home.py          the hook that gives the home page its own template
 tools/mkdocs/overrides/       the wiki's own header, and the home page's template
 tools/tests/                  the tests of the license, the disclaimer and the Privacy page
+dev/                          the development apps, each in a folder of its own
+dev/dash/                     GPU Driver Dashboard, which starts the development apps
 LICENSE.md                    the PolyForm Noncommercial License's text, for the driver's build and its bundle
 LICENSE                       the GPL's text, for our own files
 docs/ mkdocs.yml              this wiki (MkDocs Material)
@@ -95,6 +97,23 @@ Each tile shows the wiki's placeholder icon, `docs/images/placeholder-icon.svg`.
 
 `python -m dashboard --list`, run in the folder `tools`, opens no window.
 It lists the tiles with their commands, and checks that every file a tile names is there. It needs no PyQt6.
+
+## The development apps
+
+The development apps are in `dev/`, each in a folder of its own, as in the bc250-windows suite.
+Each app runs from the checkout and has no releases of its own.
+It has its own `run.ps1`, `install.ps1`, README, CHANGELOG and tests.
+
+**GPU Driver Dashboard**, in `dev/dash`, is the first. It starts the other apps. Run `dev\dash\run.ps1` to open it.
+`dev\dash\install.ps1` adds a Start-menu entry and a Desktop shortcut.
+Its README says what an app needs to get a tile.
+
+| Tab | What it does |
+| --- | --- |
+| Development | starts each app in `dev/` in a window of its own |
+| Wiki | serves this wiki from the checkout, here or on your network |
+
+Its tests run with `python -m pytest dev/dash/tests`.
 
 ## The checks
 

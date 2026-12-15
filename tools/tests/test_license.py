@@ -30,6 +30,15 @@ def test_the_gpls_text_is_in_the_repository():
     assert "TERMS AND CONDITIONS" in text and "END OF TERMS AND CONDITIONS" in text
 
 
+def test_a_development_apps_license_is_the_gpls_text():
+    """An app in dev/ carries its own copy of LICENSE, as the bc250-windows suite's development apps do."""
+    copies = sorted((ROOT / "dev").glob("*/LICENSE"))
+    assert copies
+    for copy in copies:
+        assert copy.read_bytes() == (ROOT / "LICENSE").read_bytes(), copy
+    assert check_repo.APP_FILES.match("dev/dash/CHANGELOG") and not check_repo.APP_FILES.match("dev/dash/x/CHANGELOG")
+
+
 def test_the_rules_check_finds_nothing(capsys):
     """tools/check_repo.py: the SPDX line, the line endings, the notices and no key or firmware among the files."""
     assert check_repo.main() == 0, capsys.readouterr().out

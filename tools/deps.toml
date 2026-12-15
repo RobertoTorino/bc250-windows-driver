@@ -152,9 +152,9 @@ watch = "checker"
 name = "PyQt6"
 have = "venv:PyQt6"
 cve = "PyPI:PyQt6"
-use = "The dashboard's window"
+use = "The windows of the dashboards"
 pin = ">=6.11,<7"
-files = ["requirements-dev.txt"]
+files = ["requirements-dev.txt", "dev/dash/requirements-dev.txt"]
 pattern = '^PyQt6([<>=][^\s#]*)'
 newer = "pypi:PyQt6"
 watch = "checker"

@@ -11,6 +11,8 @@ SOURCES = ["build.ps1", "install.ps1", "mkdocs.yml", "requirements-dev.txt", "to
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").glob("*.py")),
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").glob("*.ps1")),
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools" / "dashboard").rglob("*.py")),
+           *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "dev").rglob("*.py")),
+           *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "dev").rglob("*.ps1")),
            *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / ".github" / "workflows").glob("*.yml"))]
 # Hosts in addresses that nothing requests: the license's address in a notice and the wiki's own address.
 LINKS = {"polyformproject.org", "robertotorino.github.io"}

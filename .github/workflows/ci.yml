@@ -8,7 +8,7 @@ name: CI
 #   (tools/text_check.py --rules-only). Its grammar check needs podman and runs on the development machine.
 #   The dependency list is checked against the files too (tools/check_deps.py), without asking for newer versions.
 # - tests: the license, the disclaimer, the Privacy page and the dependency list against the files, and the
-#   dashboard's window without a screen (tools/tests)
+#   dashboard's window without a screen (tools/tests); the development apps' own tests (dev/<app>/tests)
 # - scripts: every PowerShell script parses, in Windows PowerShell and in PowerShell 7 (tools/check-scripts.ps1)
 # - patches: the patches still apply to upstream's pinned commit (build.ps1 -PatchesOnly)
 # - wiki: the wiki builds without a warning
@@ -54,6 +54,10 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen          # the dashboard's window, without a screen
         run: python -m pytest tools/tests -q
+      - name: The tests of GPU Driver Dashboard
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest dev/dash/tests -q
 
   scripts:
     runs-on: windows-latest

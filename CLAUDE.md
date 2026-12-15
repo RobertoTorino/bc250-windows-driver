@@ -3,6 +3,7 @@
 # bc250-windows-driver rules
 
 1. Always start first with a check and analysis of upstream changes, report back what a change could bring us and decide if a change needs to be implemented here.
+2. When something I ask for can't be done as asked, say so and give the other ways to reach what I'm actually after: think past the literal question to the goal behind it.
 2. Play a sound when the work is finished, or when it stops for a question.
 3. Before a release, check each of these and say in the handover what is done and what is left:
     - the wiki: the app's chapter and every other chapter that names what changed

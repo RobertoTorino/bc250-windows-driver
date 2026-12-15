@@ -1,3 +1,9 @@
+Changelog: 15-12-2026 01:50:35
+
+Added. The folder `dev` holds the development apps, each in a folder of its own, as in the bc250-windows suite. The first is GPU Driver Dashboard, `dev/dash`, ported from that suite's Nexus Dashboard, whose icons it keeps. Its Development tab starts each app in `dev/` in a window of its own, and its Wiki tab serves the wiki from the checkout, here or on the network. It has its own `run.ps1`, `install.ps1`, README, CHANGELOG, LICENSE and tests. Windows Driver Dashboard and `dashboard.cmd` stay as they were.
+Added. `tools/check_repo.py` takes a development app's own CHANGELOG and LICENSE as the root's: no SPDX line, and the CHANGELOG in the same form. `test_license.py` checks that an app's LICENSE is the GPL's text. CI runs the dashboard's tests. `test_privacy.py` reads the files in `dev`.
+Added. The Development page describes the development apps and GPU Driver Dashboard. The Privacy page names its logs and the wiki it can serve on the network. The dependency list names `dev/dash/requirements-dev.txt` for PyQt6.
+
 Changelog: 13-12-2026 23:02:09
 
 Fixed. `check_deps.py --newer` said LanguageTool moved past its pin 6.6, to 6.8. LanguageTool has tags v6.7 and v6.8, but no download of either: languagetool.org answers 404 for both. The new source kind `downloads:` takes the highest tag whose download address answers, and LanguageTool uses it. The check now says LanguageTool is at the pin. Tests in `tools/tests/test_deps.py` cover it, and the Dependencies page says so.

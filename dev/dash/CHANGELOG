@@ -1,0 +1,7 @@
+Changelog: 15-12-2026 01:49:49
+
+Added. GPU Driver Dashboard, the one door to the development apps of bc250-windows-driver, ported from the bc250-windows suite's Nexus Dashboard. It opens full screen in the Big Picture design, in the wiki's colors, with Nexus Dashboard's icons.
+Added. The Development tab finds the apps in dev/ and starts each one with its run.ps1, in a window of its own. An app keeps running when the dashboard closes. Its output goes to a log in %LOCALAPPDATA%\bc250-windows-driver\gpu-driver-dashboard\apps. An app without its run.ps1 gets a gray tile. While dev/ holds no app, the tab says so.
+Added. The Wiki tab serves the project's wiki from the checkout with mkdocs serve, and opens it in the browser once it answers. With Wiki on the network checked, it is served on every address of this computer, on a port of its own, and the addresses show below.
+Added. One dashboard runs per user. A new launch closes the open one and takes its place, so the newest code runs.
+Added. run.ps1 starts it with the project's venv. install.ps1 adds a Start-menu entry and a Desktop shortcut, and removes them with --uninstall. --purge also removes the logs.

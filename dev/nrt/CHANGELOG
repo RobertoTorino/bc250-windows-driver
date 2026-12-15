@@ -1,0 +1,10 @@
+Changelog: 15-12-2026 02:04:26
+
+Added. GPU Driver Release Tool, a release of bc250-windows-driver as numbered steps, ported from the bc250-windows suite's Nexus Release Tool. It keeps Nexus Release Tool's icons and takes the wiki's colors.
+Added. The steps are Nexus Release Tool's: Git pull, Commit, Push, CI passes, Run CI again, Start release, Test, Publish, Not OK and Open release. Only the step to do now has its pill lit. After Commit the tool goes on by itself: Push follows, and Start release follows when CI passes. It stops at the test. Commit asks one question for all of it.
+Added. dev/nrt/draft.ps1 holds the tool's two scripts. Its checks run before the tool's git push. Its draft builds, writes the notes with the SHA-256 of the unsigned bc250kmd.sys and makes the release a draft on GitHub. Publish makes the draft the release, and GitHub makes its tag. A draft the test turned down is replaced by the next one.
+Added. When the version's tag exists, Commit writes the next build in build.ps1 first, with its CHANGELOG entry.
+Added. The Contents tab shows the next release: its version, its tag, the pin and the CHANGELOG entries since the last release. run.ps1 --list prints the same.
+Added. The header shows GitHub's build of the last push, GitHub's API requests left, GitHub's status and Claude Code's tokens today. A box under the pills follows GitHub's runs on the newest push, each with its jobs.
+Added. The Commands tab runs the steps' commands with Git Bash in the checkout, and keeps a log a day in %LOCALAPPDATA%\bc250-windows-driver\gpu-driver-release-tool\commands.
+Added. run.ps1 starts it with the project's venv. install.ps1 adds a Start-menu entry and a Desktop shortcut, and removes them with --uninstall. --purge also removes the command log and the settings.

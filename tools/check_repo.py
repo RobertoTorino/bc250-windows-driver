@@ -33,6 +33,8 @@ NOTICES = (
 # The files that hold or describe a part of upstream's software, so the notices travel with them.
 NOTICE_FILES = ("README.md", "install.ps1", "docs/index.md")
 NO_SPDX = ("CHANGELOG", "LICENSE.md", "LICENSE")     # the license texts are their authors', unchanged
+# A development app in dev/ has its own CHANGELOG and a copy of the GPL's text, as the root has them.
+APP_FILES = re.compile(r"dev/[^/]+/(CHANGELOG|LICENSE)\Z")
 FORBIDDEN = (".pfx", ".p12", ".pvk", ".key", ".snk", ".sys", ".cat")
 FIRMWARE = re.compile(r"cyan_skillfish2_\w+\.bin\Z")
 ENTRY = re.compile(r"Changelog: (\d\d)-(\d\d)-(\d{4}) (\d\d):(\d\d):(\d\d)\Z")
@@ -88,7 +90,7 @@ def main():
         patch = low.endswith(".patch")
         if b"\r" in data and not patch:
             problems.append(f"{name}: {data.count(bytes([13]))} CR bytes, every text file is LF")
-        if name not in NO_SPDX:
+        if name not in NO_SPDX and not APP_FILES.match(name):
             head = text.split("\n", 2)[:2]
             first = head[1] if head and head[0].startswith("#!") and len(head) > 1 else (head[0] if head else "")
             if spdx_of(name) not in first:
@@ -107,6 +109,10 @@ def main():
         problems += check_changelog((ROOT / "CHANGELOG").read_text(encoding="utf-8"))
     else:
         problems.append("CHANGELOG: the file is gone")
+    for name in names:
+        if name.endswith("/CHANGELOG") and APP_FILES.match(name):
+            problems += [f"{name.removesuffix('CHANGELOG')}{problem}"
+                         for problem in check_changelog((ROOT / name).read_text(encoding="utf-8"))]
     for p in problems:
         print(p)
     print(f"{len(names)} files, {len(problems)} problems")

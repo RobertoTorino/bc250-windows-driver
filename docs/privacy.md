@@ -6,6 +6,7 @@
 
 This project collects nothing about you. It has no accounts, statistics, analytics or crash reports.
 It runs no server that anything could go to.
+The one exception is the wiki, which GPU Driver Dashboard can serve on your own network. It only serves pages.
 
 This page covers what the project's own scripts do. The driver's user-mode files and its tools are upstream's,
 unchanged. What they do is upstream's to say.
@@ -56,6 +57,11 @@ The build sends nothing but these requests. The signing certificate's private ke
 **The venv** is made once, by `dashboard.cmd` or `wiki.cmd`. pip downloads the packages of
 `requirements-dev.txt` from `pypi.org` and `files.pythonhosted.org`. After that the dashboard and the wiki need no
 network.
+
+**GPU Driver Dashboard**, the development app in `dev/dash`, sends nothing.
+It writes the logs of the apps it starts in `%LOCALAPPDATA%\bc250-windows-driver\gpu-driver-dashboard`.
+Its Wiki tab serves the wiki at `127.0.0.1`, which only this computer can reach.
+With **Wiki on the network** checked, the other devices on your network can open the wiki too, until its server stops.
 
 **The text check** downloads only when it builds its container image, once:
 
