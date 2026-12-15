@@ -35,6 +35,7 @@ tools/mkdocs/overrides/       the wiki's own header, and the home page's templat
 tools/tests/                  the tests of the license, the disclaimer and the Privacy page
 dev/                          the development apps, each in a folder of its own
 dev/dash/                     GPU Driver Dashboard, which starts the development apps
+dev/nrt/                      GPU Driver Release Tool, a release as numbered steps
 LICENSE.md                    the PolyForm Noncommercial License's text, for the driver's build and its bundle
 LICENSE                       the GPL's text, for our own files
 docs/ mkdocs.yml              this wiki (MkDocs Material)
@@ -115,6 +116,12 @@ Its README says what an app needs to get a tile.
 
 Its tests run with `python -m pytest dev/dash/tests`.
 
+**GPU Driver Release Tool**, in `dev/nrt`, shows a release as numbered steps, from Git pull to Publish.
+It is ported from the bc250-windows suite's Nexus Release Tool. Run `dev\nrt\run.ps1` to open it, or start it from the
+dashboard. `dev\nrt\run.ps1 --list` prints the next release as text. Its README describes each step.
+It needs Git for Windows, PowerShell 7 and the GitHub CLI `gh`, signed in.
+Its tests run with `python -m pytest dev/nrt/tests`.
+
 ## The checks
 
 None of the checks compiles, installs or runs the driver.
@@ -174,8 +181,9 @@ The tests in `tools/tests` read files and run nothing of the driver. They need `
 - `test_license.py` checks that both license texts are there and that every file names its own license.
   It also checks that upstream's two `Required Notice:` lines are where they must be.
 - `test_disclaimer.py` checks that the README and the wiki show the same disclaimer.
-- `test_privacy.py` checks that the Privacy page names every host the project's files name.
-  It also checks that `install.ps1` holds nothing that goes over the network.
+- `test_privacy.py` checks that `install.ps1` holds nothing that goes over the network.
+  It also checks that the Privacy page names the files the install writes, and how the text check and the wiki keep
+  to themselves.
 - `test_release.py` checks that the release script asks before it writes, and writes nothing in a dry run.
 - `test_deps.py` checks the [dependency list](dependencies.md) against the files, and the wiki's table against the list.
 - `test_dashboard.py` checks that the dashboard's tiles name files that are there, and that this page names every tile.
@@ -183,7 +191,8 @@ The tests in `tools/tests` read files and run nothing of the driver. They need `
 
 The disclaimer's text is in `tools/mkdocs/disclaimer.py`. Change it there and in the README together.
 
-A new download in a script needs its host on the Privacy page, or `test_privacy.py` fails.
+A new download in a script needs its host on the Privacy page. No test checks that: it is part of the check before a
+release.
 
 ## A release
 

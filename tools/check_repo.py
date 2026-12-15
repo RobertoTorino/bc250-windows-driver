@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the repository against its own rules (CLAUDE.md). It reads files and changes nothing:
     python tools/check_repo.py
-- every text file opens with the SPDX line of its license (rules 14 and 15): PolyForm for the driver's build and its
+- every text file opens with the SPDX line of its license (rules 17 and 18): PolyForm for the driver's build and its
   bundle, GPL-3.0-or-later for the rest. CHANGELOG and the two license texts are excepted
-- every text file is LF (rule 26); a patch is excepted, since it carries the line endings of the file it changes
-- upstream's two Required Notice lines are in each file that must carry them (rule 16)
-- CHANGELOG has the form of rule 25
-- no signing key and no AMD firmware file is among the files (rules 18 and 19)
+- every text file is LF (rule 25); a patch is excepted, since it carries the line endings of the file it changes
+- upstream's two Required Notice lines are in each file that must carry them (rule 19)
+- CHANGELOG has the form of rule 24
+- no signing key and no AMD firmware file is among the files (rules 20 and 21)
 The files are the ones git knows or would add: tracked, and untracked but not ignored.
 Exit code 0 when nothing is wrong, 1 with one line per problem otherwise.
 """

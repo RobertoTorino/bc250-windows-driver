@@ -24,9 +24,9 @@ def make_app(root: Path, folder: str, app_id: str, name: str, run: bool = True, 
     return root / "dev" / folder
 
 
-def test_the_checkout_holds_only_the_dashboard_for_now():
+def test_the_checkout_holds_the_release_tool():
     assert (CHECKOUT / "dev" / "dash" / "gpu_driver_dashboard").is_dir()
-    assert checkout.dev_apps(CHECKOUT) == []
+    assert [app.name for app in checkout.dev_apps(CHECKOUT)] == ["GPU Driver Release Tool"]
 
 
 def test_the_apps_are_found_by_name_without_the_dashboard(tmp_path):

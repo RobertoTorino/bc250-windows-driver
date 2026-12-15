@@ -3,7 +3,7 @@
 prints it. It needs no PyQt6. Nothing here commits, tags or pushes: it gives the commands for that, which the window
 runs when you press a pill.
 
-The driver's version is upstream's four numbers with our label, such as 0.7.216.115-bc250.1 (CLAUDE.md, rule 8):
+The driver's version is upstream's four numbers with our label, such as 0.7.216.115-bc250.1 (CLAUDE.md, rule 9):
 build.ps1 names upstream's version and $Build, which counts our builds of one pin. Its tag is v<version>. A new
 release of the same pin needs a higher $Build first: next_build() writes it, with its CHANGELOG entry.
 

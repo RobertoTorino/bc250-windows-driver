@@ -28,7 +28,7 @@ Where the pin is `any`, the project names no version.
 | mkdocs-material | The wiki's theme | any | `requirements-dev.txt` | `check_deps.py --newer` |
 | mkdocs | Builds the wiki | `>=1.6,<2` | `requirements-dev.txt` | `check_deps.py --newer` |
 | pytest | Runs the tests | any | `requirements-dev.txt` | `check_deps.py --newer` |
-| PyQt6 | The windows of the dashboards | `>=6.11,<7` | `requirements-dev.txt`<br>`dev/dash/requirements-dev.txt` | `check_deps.py --newer` |
+| PyQt6 | The windows of the dashboards | `>=6.11,<7` | `requirements-dev.txt`<br>`dev/dash/requirements-dev.txt`<br>`dev/nrt/requirements-dev.txt` | `check_deps.py --newer` |
 | Inter | The wiki's text font | any | `mkdocs.yml` | by hand |
 | JetBrains Mono | The wiki's code font | any | `mkdocs.yml` | by hand |
 | actions/checkout | CI and the wiki's publication | `v7` | `.github/workflows/ci.yml`<br>`.github/workflows/docs.yml`<br>`.github/workflows/upstream.yml` | Dependabot |

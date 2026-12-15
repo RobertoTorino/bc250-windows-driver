@@ -58,6 +58,10 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest dev/dash/tests -q
+      - name: The tests of GPU Driver Release Tool
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest dev/nrt/tests -q
 
   scripts:
     runs-on: windows-latest

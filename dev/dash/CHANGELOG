@@ -1,3 +1,7 @@
+Changelog: 15-12-2026 04:11:54
+
+Fixed. The tests expected no app in dev/. They now expect GPU Driver Release Tool, and test an empty checkout apart.
+
 Changelog: 15-12-2026 01:49:49
 
 Added. GPU Driver Dashboard, the one door to the development apps of bc250-windows-driver, ported from the bc250-windows suite's Nexus Dashboard. It opens full screen in the Big Picture design, in the wiki's colors, with Nexus Dashboard's icons.

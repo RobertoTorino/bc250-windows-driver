@@ -1,3 +1,16 @@
+Changelog: 15-12-2026 04:24:10
+
+Breaking. `test_privacy.py` no longer checks that the Privacy page names every host the files name. It took every address as a request, also a link that nothing opens. The Privacy page is checked by hand before a release. The test still checks that `install.ps1` goes nowhere over the network. The Development page says so.
+
+Changelog: 15-12-2026 04:19:40
+
+Fixed. CLAUDE.md had two rules numbered 2. The rules are numbered 1 to 30 again, in the same order. The rule numbers in `tools/check_repo.py` and in the release tool's `plan.py` follow the new numbers.
+
+Changelog: 15-12-2026 04:11:54
+
+Added. GPU Driver Release Tool, the development app in `dev/nrt`, ported from the bc250-windows suite's Nexus Release Tool. It shows a release as numbered steps and gets a tile in GPU Driver Dashboard. It has its own `run.ps1`, `install.ps1`, README, CHANGELOG, LICENSE and tests.
+Added. CI runs the release tool's tests. The dependency list names `dev/nrt/requirements-dev.txt` for PyQt6. The Development page describes the release tool.Fixed. The dashboard's tests expected no app in `dev/`. They now expect the release tool, and test an empty checkout apart.
+
 Changelog: 15-12-2026 01:50:35
 
 Added. The folder `dev` holds the development apps, each in a folder of its own, as in the bc250-windows suite. The first is GPU Driver Dashboard, `dev/dash`, ported from that suite's Nexus Dashboard, whose icons it keeps. Its Development tab starts each app in `dev/` in a window of its own, and its Wiki tab serves the wiki from the checkout, here or on the network. It has its own `run.ps1`, `install.ps1`, README, CHANGELOG, LICENSE and tests. Windows Driver Dashboard and `dashboard.cmd` stay as they were.

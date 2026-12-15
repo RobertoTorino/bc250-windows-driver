@@ -12,9 +12,15 @@ from gpu_driver_dashboard.main_window import MainWindow
 from test_checkout import make_app
 
 
-def test_the_checkout_has_no_apps_yet_and_says_so(qapp):
+def test_the_checkout_has_the_release_tool(qapp):
     window = MainWindow()
     assert window.windowTitle() == APP_NAME
+    assert [tile.text() for tile in window.tiles] == ["GPU Driver Release Tool"] and window.empty.isHidden()
+    window.close()
+
+
+def test_a_checkout_without_apps_says_so(qapp, tmp_path):
+    window = MainWindow(tmp_path)
     assert window.tiles == [] and not window.empty.isHidden()
     assert window.empty.text() == main_window.NO_APPS
     window.close()
