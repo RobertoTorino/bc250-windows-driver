@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Watches the board from another PC during a test that may freeze it, and writes what it sees to two files:
 #   freeze-watch-<time>-port.log       one line a second: this PC's time and whether the board's SSH port 22 answered
 #   freeze-watch-<time>-driver.log     the GPU driver's readings, once a second over SSH: the board's time, then

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The two repeated steps of a release, each with its checks first and one question before anything is written.
 # The build's menu starts them (build.cmd, choices 8 and 9), so no git or gh command has to be typed:
 #   pwsh -File tools\release.ps1 push       runs the local checks, shows what changed, commits it as

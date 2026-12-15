@@ -1,3 +1,41 @@
+Changelog: 13-12-2026 23:02:09
+
+Fixed. `check_deps.py --newer` said LanguageTool moved past its pin 6.6, to 6.8. LanguageTool has tags v6.7 and v6.8, but no download of either: languagetool.org answers 404 for both. The new source kind `downloads:` takes the highest tag whose download address answers, and LanguageTool uses it. The check now says LanguageTool is at the pin. Tests in `tools/tests/test_deps.py` cover it, and the Dependencies page says so.
+
+Changelog: 13-12-2026 22:25:44
+
+Breaking. The dashboard's 16 tile icons are gone. Every tile and the window show the wiki's placeholder icon, `docs/images/placeholder-icon.svg`, as the project has no icons yet. `test_privacy.py` no longer reads them.
+Breaking. The Remove page moved into the Development chapter, beside Install by hand. It says it is for development. The home page's card says where it is.
+
+Changelog: 13-12-2026 22:09:14
+
+Added. `CLAUDE.md` has a title and says how it relates to the workspace's shared rules. New rules 31 to 34: the release checklist, the install only through the bc250-windows app, the three safeguards, and the dashboard on bc250-windows's design rules.
+
+Changelog: 13-12-2026 21:59:13
+
+Breaking. The driver is installed through the bc250-windows app. The README's Install section and the wiki's Install page say so, and give no manual install. The Install page names the three safeguards before every install: the stock BIOS P5.00, a restore point and a restorable backup.
+Added. The manual install moved to a new page in the Development chapter, Install by hand (`docs/manual-install.md`). It also gives the PowerShell commands of the safeguards: the BIOS check, the value that turns off the 24-hour wait between restore points, a restore point, the backup with `wbadmin` and the list of its versions, and test signing.
+Fixed. The README said "restorepoint", and the home page said "it's own".
+Fixed. The text check knows LunarG and winget.
+Fixed. The Privacy page did not name the venv's downloads from PyPI, which `wiki.cmd` and now `dashboard.cmd` make once.
+
+Changelog: 13-12-2026 21:06:49
+
+Breaking. The dashboard is Windows Driver Dashboard, rebuilt in Python and PyQt6 as the package `tools/dashboard`. It has the Big Picture design of the bc250-windows suite's Nexus Dashboard, in the wiki's colors: a full-screen window with a tab for each group and a big tile with its own icon for each tool. `tools/dashboard.ps1` is gone. Its WPF window showed blank white on the board.
+Breaking. The tiles have short names, such as Build needs, Patches, Rules and Upstream. Each runs the same command as before. Stop sits at the top right and ends a running tile with every program it started. The arrow keys, Enter, Q and E, and Esc work the window.
+Added. `dashboard.cmd` makes the venv `.venv-windows` with `requirements-dev.txt` the first time, and starts the dashboard in it. `requirements-dev.txt` and the dependency list have PyQt6.
+Added. `python -m dashboard --list` in the folder `tools` lists the tiles without a window and needs no PyQt6. `test_dashboard.py` checks the tiles, the wiki's table, the colors against `wiki.css`, and runs tiles in the window without a screen. CI runs it with Qt's offscreen platform.
+Fixed. `tools/wiki.ps1` took a venv without MkDocs as ready, and then said "the wiki does not build". It now installs the requirements into such a venv.
+Fixed. `test_privacy.py` reads the dashboard's files, and no longer excepts the XML namespace of the old window.
+Fixed. The home page said "uninstall" where the wiki says "remove".
+
+Changelog: 13-12-2026 20:34:31
+
+Added. Our own files are under GPL-3.0-or-later: the tools, the dashboard, the tests, the wiki and the workflows. `LICENSE` holds the GPL's text.
+Added. The PolyForm Noncommercial License 1.0.0 stays for the driver's build and its bundle. These are the patches, `build.ps1`, `install.ps1`, their `.cmd` files and the three board tools the bundle carries. `tools/board/freeze-watch.ps1` is not in the bundle and is under the GPL.
+Added. `tools/check_repo.py` checks each file's SPDX line against its own license. `POLYFORM` lists the PolyForm files. `test_license.py` checks both license texts and each file's license.
+Added. Rules 14, 15 and 17 of CLAUDE.md, the README and the wiki's home page and Development chapter name both licenses.
+
 Changelog: 12-12-2026 04:18:55
 
 Added. The project has a dashboard: `dashboard.cmd` opens a window with a tile for each tool, written in PowerShell with WPF as `tools/dashboard.ps1`. It has 16 tiles in five groups: Build, Checks, Dependencies, Release, and Wiki and files. The tiles of Build, Checks and Dependencies show their output in the window's log, one at a time, with a Stop button. The release steps and the wiki open in a console window of their own. The build's menu stays and runs the same commands. `tools/dashboard.ps1 -List` lists the tiles without a window, and `tools/tests/test_dashboard.py` runs it. The Development page has a section on the dashboard. The window has not run on Windows yet.

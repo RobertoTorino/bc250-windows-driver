@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The disclaimer: one text, in tools/mkdocs/disclaimer.py. The wiki shows it through the hook, the README holds
 it word for word, and nothing else carries a disclaimer of its own."""
 import importlib.util

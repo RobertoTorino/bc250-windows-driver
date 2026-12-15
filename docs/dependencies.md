@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 ![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
 
@@ -28,6 +28,7 @@ Where the pin is `any`, the project names no version.
 | mkdocs-material | The wiki's theme | any | `requirements-dev.txt` | `check_deps.py --newer` |
 | mkdocs | Builds the wiki | `>=1.6,<2` | `requirements-dev.txt` | `check_deps.py --newer` |
 | pytest | Runs the tests | any | `requirements-dev.txt` | `check_deps.py --newer` |
+| PyQt6 | The dashboard's window | `>=6.11,<7` | `requirements-dev.txt` | `check_deps.py --newer` |
 | Inter | The wiki's text font | any | `mkdocs.yml` | by hand |
 | JetBrains Mono | The wiki's code font | any | `mkdocs.yml` | by hand |
 | actions/checkout | CI and the wiki's publication | `v7` | `.github/workflows/ci.yml`<br>`.github/workflows/docs.yml`<br>`.github/workflows/upstream.yml` | Dependabot |
@@ -71,7 +72,8 @@ python tools/check_deps.py --newer
 ```
 
 This asks GitHub for the newest release or tag, and PyPI for the newest package.
-A version past the pin shows as `MOVED PAST THE PIN`.
+A version past the pin shows as `MOVED PAST THE PIN`. LanguageTool tags a version before its download is out. So for
+LanguageTool, a tag counts only when its download answers.
 
 A newer version is a lead, not a task. The pin of upstream's driver moves only when a new release changes the
 driver.

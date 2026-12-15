@@ -1,7 +1,8 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the repository against its own rules (CLAUDE.md). It reads files and changes nothing:
     python tools/check_repo.py
-- every text file opens with the SPDX line of the project's license (rule 15), CHANGELOG excepted
+- every text file opens with the SPDX line of its license (rules 14 and 15): PolyForm for the driver's build and its
+  bundle, GPL-3.0-or-later for the rest. CHANGELOG and the two license texts are excepted
 - every text file is LF (rule 26); a patch is excepted, since it carries the line endings of the file it changes
 - upstream's two Required Notice lines are in each file that must carry them (rule 16)
 - CHANGELOG has the form of rule 25
@@ -15,7 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPDX = "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0"
+SPDX = "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0"     # upstream's license
+GPL = "SPDX-License-Identifier: GPL-3.0-or-later"                  # our own files
+# The driver's build and the files its bundle carries: under upstream's license. The patches are too.
+POLYFORM = ("build.ps1", "build.cmd", "install.ps1", "install.cmd", "tools/board/footprint.ps1",
+            "tools/board/refresh-test.ps1", "tools/board/restart-log.ps1")
 NOTICES = (
     "Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 "
     "(https://polyformproject.org/licenses/noncommercial/1.0.0).",
@@ -27,7 +32,7 @@ NOTICES = (
 )
 # The files that hold or describe a part of upstream's software, so the notices travel with them.
 NOTICE_FILES = ("README.md", "install.ps1", "docs/index.md")
-NO_SPDX = ("CHANGELOG", "LICENSE.md")     # the license text is PolyForm's own, unchanged
+NO_SPDX = ("CHANGELOG", "LICENSE.md", "LICENSE")     # the license texts are their authors', unchanged
 FORBIDDEN = (".pfx", ".p12", ".pvk", ".key", ".snk", ".sys", ".cat")
 FIRMWARE = re.compile(r"cyan_skillfish2_\w+\.bin\Z")
 ENTRY = re.compile(r"Changelog: (\d\d)-(\d\d)-(\d{4}) (\d\d):(\d\d):(\d\d)\Z")
@@ -38,6 +43,11 @@ def files():
     out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, check=True,
                          capture_output=True).stdout
     return sorted(p for p in out.decode("utf-8").split("\0") if p and (ROOT / p).is_file())
+
+
+def spdx_of(name):
+    """The SPDX line a file opens with: PolyForm for the driver's build, its bundle and the patches, else the GPL."""
+    return SPDX if name in POLYFORM or name.lower().endswith(".patch") else GPL
 
 
 def check_changelog(text):
@@ -81,12 +91,15 @@ def main():
         if name not in NO_SPDX:
             head = text.split("\n", 2)[:2]
             first = head[1] if head and head[0].startswith("#!") and len(head) > 1 else (head[0] if head else "")
-            if SPDX not in first:
-                problems.append(f"{name}: does not open with '{SPDX}'")
+            if spdx_of(name) not in first:
+                problems.append(f"{name}: does not open with '{spdx_of(name)}'")
         if patch or name in NOTICE_FILES:
             for notice in NOTICES:
                 if notice not in text.replace("\r", ""):
                     problems.append(f"{name}: misses the line '{notice[:60]}...'")
+    for name in POLYFORM + NO_SPDX[1:]:
+        if name not in names:
+            problems.append(f"{name}: the file is gone, and the license check names it")
     for name in NOTICE_FILES:
         if name not in names:
             problems.append(f"{name}: the file is gone, and it carries upstream's Required Notice lines")

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The project's dependencies: the overview and its checks. The list is tools/deps.toml.
     python tools/check_deps.py                # the list: every pin in it is the one its file holds
     python tools/check_deps.py --available    # is everything there: on this computer, and at its download address
@@ -183,7 +183,8 @@ def available(deps, get=fetch, packages=None, build=None, which=shutil.which, ru
 
 # --newer
 
-def newest(source, get=fetch):
+def newest(source, get=fetch, address=None):
+    """The newest version *source* names. For "downloads", *address* is the download address with {pin}."""
     kind, _, name = source.partition(":")
     if kind == "releases":              # the newest release, a pre-release too: upstream's testers are pre-releases
         releases = get(f"https://api.github.com/repos/{name}/releases?per_page=1")
@@ -192,6 +193,15 @@ def newest(source, get=fetch):
         tags = [t["name"] for t in get(f"https://api.github.com/repos/{name}/tags?per_page=50")]
         plain = [t for t in tags if re.fullmatch(r"v?\d+(\.\d+)*", t)]
         return max(plain, key=numbers) if plain else None
+    if kind == "downloads":             # the highest tag whose download answers: a tag can come without one
+        tags = [t["name"] for t in get(f"https://api.github.com/repos/{name}/tags?per_page=50")]
+        for tag in sorted((t for t in tags if re.fullmatch(r"v?\d+(\.\d+)*", t)), key=numbers, reverse=True)[:10]:
+            try:
+                if get(address.replace("{pin}", tag.lstrip("v")), method="HEAD"):
+                    return tag
+            except urllib.error.HTTPError:          # 404: that version has no download
+                continue
+        return None
     if kind == "pypi":
         return get(f"https://pypi.org/pypi/{name}/json")["info"]["version"]
     raise SystemExit(f"{source}: the checker does not know this kind of source")
@@ -223,7 +233,7 @@ def newer(deps, get=fetch):
         if not dep.get("newer"):
             continue
         try:
-            lines.append(f"  {dep['name']}: {verdict(dep['pin'], newest(dep['newer'], get))}")
+            lines.append(f"  {dep['name']}: {verdict(dep['pin'], newest(dep['newer'], get, dep.get('address')))}")
         except OSError as error:
             lines.append(f"  {dep['name']}: no answer ({error})")
     return lines

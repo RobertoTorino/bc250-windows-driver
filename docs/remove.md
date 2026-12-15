@@ -1,8 +1,10 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 ![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
 
 # Remove
+
+This page is for development, as [Install by hand](manual-install.md) is.
 
 `remove` takes away every bc250kmd driver, upstream's or ours, and everything the driver left on the board.
 It never runs upstream's uninstaller, and it reads no removal record of upstream's.

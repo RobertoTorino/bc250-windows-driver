@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 name: CI
 
 # The checks of bc250-windows-driver on every push and pull request. None of them compiles, signs, installs or
@@ -7,7 +7,8 @@ name: CI
 # - rules: the repository's own rules (tools/check_repo.py), and the writing rules of the text check
 #   (tools/text_check.py --rules-only). Its grammar check needs podman and runs on the development machine.
 #   The dependency list is checked against the files too (tools/check_deps.py), without asking for newer versions.
-# - tests: the license, the disclaimer, the Privacy page and the dependency list against the files (tools/tests)
+# - tests: the license, the disclaimer, the Privacy page and the dependency list against the files, and the
+#   dashboard's window without a screen (tools/tests)
 # - scripts: every PowerShell script parses, in Windows PowerShell and in PowerShell 7 (tools/check-scripts.ps1)
 # - patches: the patches still apply to upstream's pinned commit (build.ps1 -PatchesOnly)
 # - wiki: the wiki builds without a warning
@@ -49,7 +50,9 @@ jobs:
           python-version: "3.12"
       - name: Install the tests' requirements
         run: python -m pip install -q -r requirements-dev.txt
-      - name: The tests of the license, the disclaimer and the Privacy page
+      - name: The tests of the license, the disclaimer, the Privacy page and the dashboard
+        env:
+          QT_QPA_PLATFORM: offscreen          # the dashboard's window, without a screen
         run: python -m pytest tools/tests -q
 
   scripts:

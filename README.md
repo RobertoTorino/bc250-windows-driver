@@ -1,11 +1,11 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # bc250-windows-driver
 
 The BC-250's GPU driver for Windows, built from the source of
 [D-Ogi/amdgpu-wddm](https://github.com/D-Ogi/amdgpu-wddm) without its safeguards.
 The repository holds patches, a build script and an install of its own. It holds no copy of upstream's source.
 
-Always make a restorepoint and keep a restorable backup of the board before every install.
+Always make a restore point and keep a restorable backup of the board before every install.
 
 ## Build
 
@@ -31,17 +31,18 @@ The build needs:
 
 The build only makes files. The driver only installs and runs on a BC-250 board.
 
-## Install on the board
+## Install
 
-Coming soon
-
-The script refuses on a computer without the BC-250's GPU, PCI `1002:13FE`.
-It writes its log and its record in `C:\ProgramData\bc250-windows-driver`.
-
+The driver is installed with the bc250-windows app, on the board.
+How to install it: [Install in the wiki](https://robertotorino.github.io/bc250-windows-driver/install/).
 
 ## License
 
-PolyForm Noncommercial License 1.0.0, upstream's license.
+The driver's build and its bundle are under the PolyForm Noncommercial License 1.0.0, upstream's license. These are
+the patches, `build.ps1`, `install.ps1` and the board tools in the bundle. The text is in [LICENSE.md](LICENSE.md).
+
+Our own files are under GPL-3.0-or-later: the tools, the dashboard, the tests and the wiki. The text is in
+[LICENSE](LICENSE).
 
 This project is not upstream's. Its builds are not releases of D-Ogi/amdgpu-wddm.
 

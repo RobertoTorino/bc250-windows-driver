@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Reads every PowerShell script of the repository with PowerShell's own parser and lists the syntax errors. No
 # script is run: install.ps1 never runs on a computer that is not a BC-250. Run it in both PowerShells, since
 # install.ps1 is written for Windows PowerShell 5.1 and build.ps1 for PowerShell 7:

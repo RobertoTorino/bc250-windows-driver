@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """MkDocs hook: the project's disclaimer, kept in one place.
 
 A wiki page shows it where a line holds only MARKER. The README cannot use a hook, so it holds the text itself, and

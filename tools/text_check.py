@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The text and grammar check of the project's Markdown: the README, WORKFLOW.md and the wiki's pages.
     python tools/text_check.py                  # every file: the writing rules and LanguageTool
     python tools/text_check.py docs/build.md    # only these files or folders

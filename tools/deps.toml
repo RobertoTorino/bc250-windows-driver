@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Everything this project depends on, and nothing of another project. tools/check_deps.py reads it.
 #   name     the dependency
 #   use      what the project uses it for
@@ -6,7 +6,8 @@
 #   files    where the pin is written, when it is written in this repository
 #   pattern  a regular expression with one group, which finds the pin in each of those files
 #   newer    where the checker looks for a newer version: "releases:<owner>/<repository>" and
-#            "tags:<owner>/<repository>" on GitHub, "pypi:<package>", or nothing
+#            "tags:<owner>/<repository>" on GitHub, "downloads:<owner>/<repository>" for the highest tag whose
+#            download at address answers, "pypi:<package>", or nothing
 #   watch    who says when a newer version is out: "checker", "Dependabot" or "by hand"
 #   have     how the checker finds it on this computer: "command:<program>", "podman" (also the one in WSL),
 #            "venv:<package>" in the project's venv, or "build" for what build.ps1 -Check looks for
@@ -87,7 +88,7 @@ use = "Spelling and grammar in the text check"
 pin = "6.6"
 files = ["tools/text_check.py"]
 pattern = '^LT_VERSION = "([^"]+)"'
-newer = "tags:languagetool-org/languagetool"
+newer = "downloads:languagetool-org/languagetool"     # its tags come before their downloads
 watch = "checker"
 
 [[dep]]
@@ -145,6 +146,17 @@ pin = "any"
 files = ["requirements-dev.txt"]
 pattern = '^pytest()$'
 newer = "pypi:pytest"
+watch = "checker"
+
+[[dep]]
+name = "PyQt6"
+have = "venv:PyQt6"
+cve = "PyPI:PyQt6"
+use = "The dashboard's window"
+pin = ">=6.11,<7"
+files = ["requirements-dev.txt"]
+pattern = '^PyQt6([<>=][^\s#]*)'
+newer = "pypi:PyQt6"
 watch = "checker"
 
 [[dep]]

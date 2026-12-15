@@ -1,10 +1,12 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 ![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
 
 # Development
 
 This chapter helps you work on the project. It shows how the repository is laid out and how its checks run.
+[Install by hand](manual-install.md) gives the install's steps on the board, and the commands of the safeguards.
+[Remove](remove.md) says what the remove takes away and what stays.
 
 ## Layout
 
@@ -14,7 +16,7 @@ The repository holds no copy of upstream's source, no firmware and no signing ke
 build.ps1                     the build: source, patches, compile, package, signature, bundle
 build.cmd                     opens the build's menu on a double-click
 wiki.cmd                      shows the wiki on this computer, on a double-click (tools/wiki.ps1)
-dashboard.cmd                 opens the dashboard on a double-click (tools/dashboard.ps1)
+dashboard.cmd                 opens Windows Driver Dashboard on a double-click (tools/dashboard)
 install.ps1                   the install and the remove, which run on the board only
 install.cmd                   opens the install's menu on the board, on a double-click
 patches/                      our changes to upstream's source, applied in the order of their names
@@ -25,13 +27,14 @@ tools/text_check/             LanguageTool's container recipe, and the list of k
 tools/deps.toml               the list of the project's dependencies
 tools/check_deps.py           the checks of that list: what is there, newer versions, known vulnerabilities
 tools/release.ps1             the two release steps: commit and push, and tag and publish
-tools/dashboard.ps1           the dashboard, a window with a tile for each tool
+tools/dashboard/              Windows Driver Dashboard, a window with a tile for each tool
 tools/board/                  the scripts for tests on the board, which the install leaves out
 tools/mkdocs/disclaimer.py    the disclaimer's one text, and the hook that puts it in the wiki
 tools/mkdocs/home.py          the hook that gives the home page its own template
 tools/mkdocs/overrides/       the wiki's own header, and the home page's template
 tools/tests/                  the tests of the license, the disclaimer and the Privacy page
-LICENSE.md                    the license's text
+LICENSE.md                    the PolyForm Noncommercial License's text, for the driver's build and its bundle
+LICENSE                       the GPL's text, for our own files
 docs/ mkdocs.yml              this wiki (MkDocs Material)
 docs/stylesheets/wiki.css     the wiki's design, with every color named at the top
 docs/images/                  the wiki's icons and pictures, which are placeholders for now
@@ -42,44 +45,56 @@ CLAUDE.md                     the project's rules
 
 ## The dashboard
 
-The dashboard is one window with a tile for each tool of the project. Double-click `dashboard.cmd` to open it.
-It needs Windows and PowerShell 7. Nothing is installed for it, and it keeps no settings.
-The build's menu, `build.cmd`, stays and runs the same commands.
+Windows Driver Dashboard is one window with a tile for each tool of the project.
+Double-click `dashboard.cmd` to open it. It opens full screen.
+The first time, `dashboard.cmd` makes the venv `.venv-windows` with `requirements-dev.txt`. That needs the network once.
+The dashboard keeps no settings. The build's menu, `build.cmd`, stays and runs the same commands.
 
-Press a tile to run its tool. Hold the pointer over a tile to see its command.
+Click a tile to run its tool. Hold the pointer over a tile to see its command.
 
 | Group | Tile | What it does |
 | --- | --- | --- |
-| Build | Check what the build needs | lists each part, and whether it is there |
-| Build | Check the patches only | applies the patches, and builds nothing |
+| Build | Build needs | lists each part the build needs, and whether it is there |
+| Build | Patches | applies the patches, and builds nothing |
 | Build | Build | makes the driver package and the bundle |
-| Build | Open the bundle folder | opens the folder that goes to the board |
-| Checks | Check the rules | runs `tools/check_repo.py` |
-| Checks | Check the scripts | parses every script, in Windows PowerShell and then in PowerShell 7 |
-| Checks | Run the tests | runs the tests in `tools/tests` |
-| Checks | Check the text and grammar | runs the [text check](#the-text-check) |
-| Dependencies | Check the dependencies | runs every check of the [dependency list](dependencies.md) |
-| Dependencies | Check upstream | shows what a new release of upstream's changed |
+| Build | Bundle folder | opens the folder that goes to the board |
+| Checks | Rules | runs `tools/check_repo.py` |
+| Checks | Scripts | parses every script, in Windows PowerShell and then in PowerShell 7 |
+| Checks | Tests | runs the tests in `tools/tests` |
+| Checks | Text check | runs the [text check](#the-text-check) |
+| Dependencies | Dependencies | runs every check of the [dependency list](dependencies.md) |
+| Dependencies | Upstream | shows what a new release of upstream's changed |
 | Release | Commit and push | commits and pushes after the checks, and waits for CI |
 | Release | Release | makes [a release](#a-release) |
-| Wiki and files | View the wiki | shows [the wiki](#the-wiki) on your computer |
-| Wiki and files | Open the CHANGELOG | opens the file in Notepad |
-| Wiki and files | Open the repository folder | opens the project's own folder |
-| Wiki and files | Open the build's folder | opens the folder with the source and the build's output |
+| Wiki and files | Wiki | shows [the wiki](#the-wiki) on your computer |
+| Wiki and files | CHANGELOG | opens the file in Notepad |
+| Wiki and files | Repository | opens the project's own folder |
+| Wiki and files | Build folder | opens the folder with the source and the build's output |
 
-The tiles of Build, Checks and Dependencies show their output in the log, on the right of the window.
-One of them runs at a time, and the others are off until it ends. **Stop** ends the one that runs.
-The line under the log says how it ended: "done", or "stopped" with the exit code.
+The tiles of Build, Checks and Dependencies show their output under the tiles.
+One of them runs at a time. **Stop** at the top right ends it, with every program it started.
+The last line says how it ended: "done", or "stopped" with the exit code.
 
-The tiles of Release and View the wiki open a console window of their own.
+The tiles of Release and Wiki open a PowerShell window of their own.
 The release steps ask a question there, and the wiki runs until you close its window.
 
-Run the tests needs the project's venv. View the wiki makes it the first time.
+The keys work as well as the pointer:
+
+| Key | What it does |
+| --- | --- |
+| Arrow keys | move to the nearest tile or button |
+| Enter | presses the tile or button |
+| Q and E, or Page Up and Page Down | open the tab before or after |
+| Esc | closes the dashboard |
 
 When you close the dashboard while a tool runs, it asks first. Closing then stops that tool.
 
-`pwsh -File tools/dashboard.ps1 -List` opens no window. It lists the tiles with their commands, and checks that
-every file a tile names is there. It runs on every system.
+The window has the design of the bc250-windows suite's Nexus Dashboard, in this wiki's colors.
+The colors are in `tools/dashboard/theme.py`, by their names in `docs/stylesheets/wiki.css`.
+Each tile shows the wiki's placeholder icon, `docs/images/placeholder-icon.svg`.
+
+`python -m dashboard --list`, run in the folder `tools`, opens no window.
+It lists the tiles with their commands, and checks that every file a tile names is there. It needs no PyQt6.
 
 ## The checks
 
@@ -137,7 +152,7 @@ Dependabot opens one pull request a week when an action the workflows use has a 
 
 The tests in `tools/tests` read files and run nothing of the driver. They need `pytest`, from `requirements-dev.txt`.
 
-- `test_license.py` checks that the license's text is there and that every file names the same license.
+- `test_license.py` checks that both license texts are there and that every file names its own license.
   It also checks that upstream's two `Required Notice:` lines are where they must be.
 - `test_disclaimer.py` checks that the README and the wiki show the same disclaimer.
 - `test_privacy.py` checks that the Privacy page names every host the project's files name.
@@ -145,6 +160,7 @@ The tests in `tools/tests` read files and run nothing of the driver. They need `
 - `test_release.py` checks that the release script asks before it writes, and writes nothing in a dry run.
 - `test_deps.py` checks the [dependency list](dependencies.md) against the files, and the wiki's table against the list.
 - `test_dashboard.py` checks that the dashboard's tiles name files that are there, and that this page names every tile.
+  It also checks that the colors are the wiki's, and runs tiles in the window without showing it.
 
 The disclaimer's text is in `tools/mkdocs/disclaimer.py`. Change it there and in the README together.
 

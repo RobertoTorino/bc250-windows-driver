@@ -1,6 +1,7 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# What the wiki and the tests need. The checks in tools/ need Python only.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# What the wiki, the tests and the dashboard need. The checks in tools/ need Python only.
 #   py -m venv .venv-windows && .venv-windows/Scripts/python.exe -m pip install -r requirements-dev.txt
 mkdocs-material
 mkdocs>=1.6,<2                  # MkDocs 2.0 drops the plugin and theme system Material needs
 pytest
+PyQt6>=6.11,<7                  # Windows Driver Dashboard's window

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The release script: everything it writes goes through one function, which a dry run turns into a line of text,
 and every write comes after a question."""
 import re

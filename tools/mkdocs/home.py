@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """MkDocs hook: the home page gets its own template, tools/mkdocs/overrides/home.html.
 
 A page names its template in its front matter. The home page cannot, because every text file opens with the SPDX

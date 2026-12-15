@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <section class="home-hero" markdown>
 <div class="home-hero__pictures" markdown>
@@ -37,12 +37,12 @@ You need bc250-windows for a safe install of the driver package.
 <div class="home-card" markdown>
 #### :material-tray-arrow-down: Install
 
-[Install](install.md) gives the steps on the board.
+[Install](install.md) says how the driver gets on the board.
 </div>
 <div class="home-card" markdown>
 #### :material-trash-can-outline: Remove
 
-[Remove](remove.md) says what the remove takes away and what stays.
+[Remove](remove.md), in the Development chapter, says what the remove takes away and what stays.
 </div>
 <div class="home-card" markdown>
 #### :material-source-branch: Development
@@ -72,7 +72,7 @@ After many hours of testing we concluded the driver is very stable and decided f
 - only builds the driver and builds the driver fast
 - makes a driver installation simple and quick
 - uses our own safe driver installation app
-- leaves absolutely nothing behind after an uninstall
+- leaves absolutely nothing behind after a remove
 </div>
 
 <div markdown>
@@ -126,7 +126,7 @@ Most that is left out of upstream's release has safe alternatives in the bc-250-
 
 - driver installation app
 - Windows suite
-- it's own EFI stage
+- its own EFI stage
 - safe Core and CU unlocks
 - system tuning
 - wallpapers
@@ -144,7 +144,12 @@ Most that is left out of upstream's release has safe alternatives in the bc-250-
 
 ## License
 
-PolyForm Noncommercial License 1.0.0, upstream's license.
+The driver's build and its bundle are under the PolyForm Noncommercial License 1.0.0, upstream's license. These are
+the patches, `build.ps1`, `install.ps1` and the board tools in the bundle. The text is in `LICENSE.md` in the
+repository.
+
+Our own files are under GPL-3.0-or-later: the tools, the dashboard, the tests and the wiki. The text is in `LICENSE`
+in the repository.
 
 This project is not upstream's. Its builds are not releases of D-Ogi/amdgpu-wddm.
 

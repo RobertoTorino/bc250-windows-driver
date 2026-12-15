@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The dependency list (tools/deps.toml) against the files: every pin is the one its file holds, the wiki's table
 is the list's, and nothing the workflows, the requirements or the build use is missing from the list. The parts that go over the network (available, newer and known vulnerabilities) are
 tested with answers of our own: no test goes over the network."""
@@ -64,6 +64,35 @@ def test_newest_reads_each_kind_of_source():
     assert check_deps.newest("pypi:pkg", answers.__getitem__) == "9.8.2"
 
 
+def test_downloads_takes_the_highest_tag_whose_download_answers():
+    """LanguageTool tagged v6.7 and v6.8 with no download yet: the newest is v6.6, at the pin, not past it."""
+    import urllib.error
+    there = {"https://x.org/LT-6.6.zip"}
+    asked = []
+
+    def get(address, method=None):
+        asked.append(address)
+        if address.endswith("tags?per_page=50"):
+            return [{"name": "v6.8"}, {"name": "v6.7"}, {"name": "v6.6"}, {"name": "v6.3-branch"}]
+        if address in there:
+            return True
+        raise urllib.error.HTTPError(address, 404, "Not Found", {}, None)
+    assert check_deps.newest("downloads:o/t", get, "https://x.org/LT-{pin}.zip") == "v6.6"
+    assert asked[1:] == ["https://x.org/LT-6.8.zip", "https://x.org/LT-6.7.zip", "https://x.org/LT-6.6.zip"]
+    assert check_deps.verdict("6.6", "v6.6") == "at the pin"
+    there.clear()
+    assert check_deps.newest("downloads:o/t", get, "https://x.org/LT-{pin}.zip") is None
+
+
+def test_the_network_failing_on_a_download_is_no_answer():
+    def get(address, method=None):
+        if method == "HEAD":
+            raise OSError("no network")
+        return [{"name": "v6.8"}]
+    deps = [{"name": "LT", "pin": "6.6", "newer": "downloads:o/t", "address": "https://x.org/LT-{pin}.zip"}]
+    assert check_deps.newer(deps, get) == ["  LT: no answer (no network)"]
+
+
 def test_verdict_says_what_a_newest_version_means():
     assert check_deps.verdict("6.6", "v6.6") == "at the pin"
     assert check_deps.verdict("6.6", "v6.7").startswith("MOVED PAST THE PIN")
@@ -77,7 +106,7 @@ def test_verdict_says_what_a_newest_version_means():
 
 
 def test_no_answer_does_not_stop_the_others():
-    def get(address):
+    def get(address, method=None):
         if "pypi" in address:
             raise OSError("no network")
         return [{"tag_name": "v7.0.0", "name": "v6.6"}]

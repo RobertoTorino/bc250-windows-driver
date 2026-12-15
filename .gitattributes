@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 * text=auto eol=lf
 # A patch carries the line endings of the file it changes, so git must not convert it.
 *.patch -text

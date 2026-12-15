@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 name: Wiki
 
 # Builds the wiki (MkDocs Material) from main and publishes it at https://robertotorino.github.io/bc250-windows-driver/,

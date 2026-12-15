@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The build's downloads and output are beside the repository, not in it (build.ps1), so they need no line here.
 
 # Never in the repository: a signing key, and the AMD firmware files.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Shows the wiki on this computer, without GitHub: it builds the pages from the folder "docs" and opens them in
 # the browser, at http://127.0.0.1:8000/bc250-windows-driver/. Only this computer can reach that address. A page shows a change as soon
 # as its file is saved. Close the window, or press Ctrl+C, to stop. wiki.cmd starts this script on a double-click:
@@ -11,10 +11,15 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $python = Join-Path $root '.venv-windows\Scripts\python.exe'
-if (-not (Test-Path $python)) {
+# A venv without MkDocs, as one whose install stopped halfway, gets the requirements too.
+$ready = $false
+if (Test-Path $python) { & $python -c 'import mkdocs' 2>$null; $ready = $LASTEXITCODE -eq 0 }
+if (-not $ready) {
   'the venv: making .venv-windows with the wiki''s requirements (once)'
-  & py -m venv (Join-Path $root '.venv-windows')
-  if ($LASTEXITCODE -ne 0) { throw "making the venv failed ($LASTEXITCODE)" }
+  if (-not (Test-Path $python)) {
+    & py -m venv (Join-Path $root '.venv-windows')
+    if ($LASTEXITCODE -ne 0) { throw "making the venv failed ($LASTEXITCODE)" }
+  }
   & $python -m pip install -q -r (Join-Path $root 'requirements-dev.txt')
   if ($LASTEXITCODE -ne 0) { throw "installing the wiki's requirements failed ($LASTEXITCODE)" }
 }

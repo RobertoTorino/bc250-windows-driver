@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 ![Placeholder for this page's icon](images/placeholder-icon.svg){ .page-icon }
 
@@ -52,6 +52,10 @@ The build downloads files, and each download is checked. A server sees your IP a
 `git.kernel.org`, or from the copy on `gitlab.com`. Each file's SHA-256 is checked against upstream's pin.
 
 The build sends nothing but these requests. The signing certificate's private key never leaves the computer.
+
+**The venv** is made once, by `dashboard.cmd` or `wiki.cmd`. pip downloads the packages of
+`requirements-dev.txt` from `pypi.org` and `files.pythonhosted.org`. After that the dashboard and the wiki need no
+network.
 
 **The text check** downloads only when it builds its container image, once:
 
