@@ -138,7 +138,7 @@ replacement signed by the same key stops Windows from starting.
 **How to undo.** Delete `\EFI\bc250\secure.on` (and `secure.once`). The next start answers nothing, and the
 board is a no-Secure-Boot board again, which lets Windows start so its policy can be removed. The keys under
 `\EFI\bc250\keys\` and the Windows policy are separate files, removed on their own. The outcome of each start
-is in the variable `Bc250Secure` (`state=on once=0`); `state` is `on`, `off`, `firmware` (the firmware has
+is in the variable `Bc250Secure` (`state=on once=0`); `state` is `on`, `firmware` (the firmware has
 its own), `nokeys`, `unsigned`, `untrusted`, `changed`, `revoked` or another verdict of the signature check.
 
 The keys, the `secure.on` marker and the Windows policy are placed by the installer, which is a separate step on

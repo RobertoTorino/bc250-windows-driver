@@ -20,6 +20,7 @@ dashboard.cmd                 opens Windows Driver Dashboard on a double-click (
 install.ps1                   the install and the remove, which run on the board only
 install.cmd                   opens the install's menu on the board, on a double-click
 patches/                      our changes to upstream's source, applied in the order of their names
+bc250-sbl/                    sbl, the board's program that runs before Windows: source, tests and the built file
 tools/check_repo.py           the check of the repository's rules
 tools/check-scripts.ps1       the syntax check of the PowerShell scripts
 tools/text_check.py           the text and grammar check

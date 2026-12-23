@@ -105,7 +105,8 @@ The build takes these steps:
 5. It takes the driver package from upstream's release zip of the same tag, and checks the zip's SHA-256.
 6. It puts our `bc250kmd.sys` and the firmware in the package, and our name on the device.
 7. It makes a new catalog, and signs the driver file and the catalog.
-8. It makes the bundle.
+8. It checks sbl, the board's program that runs before Windows, against its checksum.
+9. It makes the bundle.
 
 A step that fails stops the build with its reason.
 
@@ -138,7 +139,9 @@ A driver package for Windows is a set of files, not one file. The bundle holds:
 - `redist`, with LunarG's Vulkan Runtime installer from upstream's release zip
 - `board`, with the scripts for [tests on the board](board-tests.md), and `cu-unlock.ps1` for the
   [CU unlock](manual-install.md#cu-unlock). The install leaves them out.
+- `sbl`, with the board's program that runs before Windows, and its scripts. The install leaves it out.
 - upstream's `LICENSE.md`, `NOTICE`, `THIRD-PARTY.md` and `licenses`
+- `LICENSE`, the GPL's text, for our own files in the bundle
 - `bundle.json`, the list of every file with its SHA-256
 
 The install checks every file against `bundle.json` before it changes anything.

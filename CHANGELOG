@@ -1,3 +1,9 @@
+Changelog: 23-12-2026 18:47:16
+
+Added. The wiki's Build page names sbl and the GPL's text in the bundle. Its Development page names the folder `bc250-sbl`.
+
+Fixed. `bc250-sbl/README.md` named a state `off` of the Secure Boot answer. The program has no such state: without `secure.on` it writes no outcome.
+
 Changelog: 23-12-2026 18:27:52
 
 Added. Build 2 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 2, so the next release is `v0.7.216.122-bc250.2`.
