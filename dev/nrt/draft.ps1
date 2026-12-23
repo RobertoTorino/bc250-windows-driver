@@ -31,7 +31,9 @@ if ($Action -eq 'checks') {
     @('the tests', $python, @('-B', '-m', 'pytest', 'tools\tests', '-q', '-p', 'no:cacheprovider')),
     @('the scripts, Windows PowerShell', 'powershell', @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools\check-scripts.ps1')),
     @('the scripts, PowerShell 7', 'pwsh', @('-NoProfile', '-File', 'tools\check-scripts.ps1')),
-    @('the patches', 'pwsh', @('-NoProfile', '-File', 'build.ps1', '-PatchesOnly')))
+    @('the patches', 'pwsh', @('-NoProfile', '-File', 'build.ps1', '-PatchesOnly')),
+    # Beside the repository, as the build's output. Not --quiet: it hides the warnings --strict stops at.
+    @('the wiki', $python, @('-B', '-m', 'mkdocs', 'build', '--strict', '--site-dir', (Join-Path (Split-Path -Parent $root) 'scratch\bc250-windows-driver\site'))))
   # Each development app's own tests
   foreach ($tests in @(Get-ChildItem (Join-Path $root 'dev') -Directory | ForEach-Object { Join-Path $_.FullName 'tests' } | Where-Object { Test-Path $_ })) {
     $app = Split-Path -Leaf (Split-Path -Parent $tests)
@@ -39,6 +41,11 @@ if ($Action -eq 'checks') {
   }
   foreach ($c in $checks) {
     $said = & $c[1] @($c[2]) 2>&1
+    # On Windows the wiki's font plugin can trip over its own downloads while its cache is empty. That says nothing
+    # about the wiki, and the next build finds the fonts there.
+    for ($again = 1; $again -le 3 -and $LASTEXITCODE -ne 0 -and "$said" -match 'External asset path escapes'; $again++) {
+      $said = & $c[1] @($c[2]) 2>&1
+    }
     if ($LASTEXITCODE -ne 0) { $said | Select-Object -Last 15 | ForEach-Object { "    $_" }; Stop-Here "the check of $($c[0]) failed. Nothing was pushed." }
     "  passed: $($c[0])"
   }

@@ -32,11 +32,13 @@ and upstream's installer on a board that had it. `remove` takes away what all fo
 - the folder `C:\Program Files\amdgpu-wddm`
 - our certificate and upstream's, from the Root and TrustedPublisher stores
 - `HKCU\Software\amdgpu-wddm` of every account
-- in every account's `%LOCALAPPDATA%`: `amdgpu-wddm`, the Mesa shader cache `mesa_shader_cache`, and the folders
-  of the board test scripts
+- in every account's `%LOCALAPPDATA%`: `amdgpu-wddm`, the Mesa shader caches `mesa_shader_cache`,
+  `mesa_shader_cache_db` and `mesa_shader_cache_sf`, and the folders of the board test scripts
 - the driver's logs in every account's `%TEMP%` and in `C:\Windows\Temp`
 - the driver's state and board memory in `C:\Windows\System32\drivers\DriverData\amdgpu-wddm`
 - the driver's own logs in `C:\Windows\ServiceState\bc250kmd`
+- the desktop driver's debug logs in `C:\BC250\e26\umdlogs`
+- upstream's copy of the board's memory setting, in the registry key `amdgpu-wddm-board-memory`
 - `C:\ProgramData\amdgpu-wddm`, upstream's installer data and the game logs
 - the Vulkan loader, when our install put it on the board
 - `C:\ProgramData\bc250-windows-driver`, our install's log and record
@@ -46,7 +48,8 @@ So `remove` deletes the files in a one-time scheduled task that runs as SYSTEM, 
 
 A file in use by a program cannot go at once. The task marks it for deletion at the next restart, with all that
 is left in its folder. Windows deletes them at the restart, before any program starts. The log names such a file as
-"in use, goes at the restart".
+"in use, goes at the restart". Choose Restart and not Shut down. With fast startup on, a shutdown is not a full
+restart, and the files stay.
 
 It stops when Windows refuses to delete a driver package.
 
@@ -60,7 +63,9 @@ A setting that upstream's installer made stays as it is.
 `remove` ends with a check of every place in the list above, and names each thing that is left.
 The check runs before our data folder goes, because the record in it names the Vulkan loader of our install.
 
-Our data folder stays while anything else is left, because the next `remove` needs the record. Then restart the
+A file that goes at the restart needs no second `remove`.
+
+Our data folder stays when something else is left, because the next `remove` needs the record. Then restart the
 board and run `remove` again. It takes away what is left and then the data folder.
 
 `status` runs the same check, under "Everything of the driver on the board".
@@ -69,6 +74,9 @@ board and run `remove` again. It takes away what is left and then the data folde
 
 These are not the driver's, and `remove` leaves them as they are:
 
+- your own driver settings, such as the CU unlock, the GPU's highest clock and the fan's setting. `remove` writes them
+  in `C:\ProgramData\bc250-windows-driver-settings\settings.json`, and the next install's `finish` puts them back.
+  They count from the restart after `finish`. To start from the factory values, delete that folder before the install.
 - test signing
 - a Vulkan loader that was on the board before our install
 

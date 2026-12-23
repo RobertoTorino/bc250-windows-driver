@@ -1,3 +1,82 @@
+Changelog: 23-12-2026 00:31:27
+
+Added. `patches/0004-edid-extension-retry.patch` reads the second part of the screen's data (the EDID's extension) again when the read fails or is damaged, up to three reads. Without it Windows could know the same TV under a second name, with another display scale. That this caused the jump from 100% to 125% is likely, not proven. The driver's log says when a second read was needed.
+
+Added. `patches/0005-longer-log.patch` makes the driver's log 8 times longer: 8192 lines instead of 1024. It takes 1.3 MB of memory instead of 0.2 MB. Neither patch is tested on the board yet.
+
+Changelog: 23-12-2026 00:21:41
+
+Added. The pin moved from v0.7.216.121-tester.39v9 to v0.7.216.122-tester.39v10, so the build makes 0.7.216.122-bc250.1, a Beta. Upstream added TV control over HDMI (CEC) to the kernel driver and fixed faults in Direct3D 11 and Vulkan. It has no speed gain. `patches/0003-cu-unlock.patch` follows upstream's new test beside ours. The other two patches apply as they were. Nothing is tested on the board yet.
+
+Changelog: 22-12-2026 01:53:54
+
+Fixed. The full backup is no longer required before remove, install and repair: a restore point newer than the last driver change is enough. The menu still shows the backup, as optional, and K still starts one.
+
+Changelog: 21-12-2026 23:13:59
+
+Added. The install menu keeps a driver library in `C:\ProgramData\bc250-windows-driver-library`, with every driver version it is given, and installs the one you choose. Each version shows its tester name, such as 39v8, and stays Beta until it is approved. Remove, install and repair are locked until a restore point and a full backup of the board are newer than the last driver change. The menu reads both from Windows, makes the restore point and starts the backup. After finish it checks the driver, your own settings, the CPU's cores, the display scale and the screen's EDID, and saves the driver's log for its maker.
+
+Changelog: 21-12-2026 20:48:56
+
+Fixed. A new driver no longer loses your own driver settings, such as the CU unlock and the GPU's highest clock. `remove` writes every setting you changed in `C:\ProgramData\bc250-windows-driver-settings`, and `finish` puts them back and reads them back from the driver. A setting that does not come back is named on the screen and stays kept. The settings count from the restart after `finish`. To start from the factory values, delete that folder before the install.
+
+Changelog: 21-12-2026 18:52:32
+
+Fixed. `build.ps1` signs with the newest certificate when the store holds more than one of the same name. Before, it took the first one Windows listed, which can be an older one.
+
+Changelog: 21-12-2026 18:19:43
+
+Added. The pin moved from v0.7.216.120-tester.39v8 to v0.7.216.121-tester.39v9, so the build makes 0.7.216.121-bc250.1. Upstream made Direct3D 12, Vulkan and the kernel driver faster, and fixed the missing picture after hibernation. `patches/0001-no-safeguards.patch` follows upstream's new lines beside the clock closure. The other two patches apply as they were. Nothing is tested on the board yet.
+
+Changelog: 20-12-2026 00:15:45
+
+Added. The wiki has a page Game tests: what to record before, during and after a game test or a benchmark, as the driver's developer advises.
+
+Fixed. A remove no longer asks for a second remove when the only things left were files in use. Windows deletes those at the restart. The last line now says so, and that it must be Restart and not Shut down. Not tried on a board yet.
+
+Fixed. The wiki's Remove page names the three places that the remove takes since today.
+
+Changelog: 20-12-2026 00:07:04
+
+Fixed. `install.ps1` works when its menu is started from PowerShell 7. Before, Windows PowerShell got the module folders of PowerShell 7 and had no certificate drive. The install then stopped at the certificate, and the remove did not see the driver's certificates.
+
+Changelog: 19-12-2026 23:37:50
+
+Added. The build checks that the remove knows every folder and registry key that a release names. It stops when one is new. The check is `tools/check_remove.py`.
+
+Fixed. The remove left three places behind: the shader cache `mesa_shader_cache_sf`, the debug logs in `C:\BC250\e26\umdlogs`, and upstream's copy of the board's memory setting in the registry. It now deletes them. Not tried on a board yet.
+
+Changelog: 19-12-2026 22:54:42
+
+Added. `build.ps1 -Flavour lab` builds a lab version for the driver's developer, also from the menu with choice L. Its kernel driver and `bc250kmd_cli.exe` have upstream's raw test commands. It has a version and a folder of its own, and the normal build stays as it is. Upstream's checks of the lab version pass. Nothing is tested on the board yet.
+
+Changelog: 19-12-2026 21:15:17
+
+Added. The driver is built from upstream's v0.7.216.120-tester.39v8, as 0.7.216.120-bc250.1. The pin moved from v0.7.216.117-tester.39v5. Upstream fixed many faults in Direct3D 11 and Direct3D 12, and the kernel driver waits longer before it refuses a display change. The three patches apply as they were. The package compiles and is signed. Nothing is tested on the board yet.
+
+Changelog: 17-12-2026 00:32:39
+
+Added. The signing certificate has a backup file with a password, `C:\Projects\keys\bc250-driver-test-signing.pfx`, outside the repositories. The wiki's Build page says how to make it, how to check it and how to put it back. The earlier certificate's key could not be exported, and only its certificate was left in the store.
+
+Changelog: 16-12-2026 22:36:31
+
+Added. A CU unlock with the board's own masks, for development. `patches/0003-cu-unlock.patch` makes the driver write them at the end of its start, as `bc250-cu-unlock.sh` does on Linux. It is off until `tools/board/cu-unlock.ps1` sets the masks. The bundle carries the script in its `board` folder. The wiki has the steps on Install by hand, and names the script on Build, Privacy and the home page. The patch compiles. Nothing is tested on the board yet.
+
+Changelog: 15-12-2026 22:29:32
+
+Added. In GPU Driver Release Tool, Commit starts a new run and deletes the command logs of the runs before, once you confirm it. Opening the tool deletes nothing, so the log of a failed run stays until the next Commit.
+
+Changelog: 15-12-2026 22:03:14
+
+Fixed. GPU Driver Release Tool stopped following CI as soon as GitHub answered, and showed an error box. It called `check_times`, which came along from Nexus Release Tool without the function itself. The call is gone, so Start release follows when CI passes. A test gives the window GitHub's answers.
+Added. Its checks before a push build the wiki too, with `mkdocs build --strict`, as CI does. When the wiki's font plugin trips over its own downloads, which it can on Windows with an empty cache, the wiki is built again. A test checks that the checks cover every job of CI.
+
+Changelog: 15-12-2026 21:11:42
+
+Fixed. CI failed on the dashboard's tests, because PyQt6 did not find `libEGL.so.1` on GitHub's Ubuntu. `ci.yml` now installs the system libraries PyQt6 loads before the tests.
+Fixed. The check of upstream said that our patches do not apply to 118. They do. In Git Bash, `build.ps1` took Git's `tar`, which cannot read a path with `C:`. `build.ps1` now always takes Windows' own `tar`.
+Fixed. `check_deps.py --upstream` says that a patch does not apply only when `build.ps1` names that patch. When the check itself fails, it says that the answer is not known. A test in `tools/tests/test_deps.py` covers it.
+
 Changelog: 15-12-2026 04:24:10
 
 Breaking. `test_privacy.py` no longer checks that the Privacy page names every host the files name. It took every address as a request, also a link that nothing opens. The Privacy page is checked by hand before a release. The test still checks that `install.ps1` goes nowhere over the network. The Development page says so.

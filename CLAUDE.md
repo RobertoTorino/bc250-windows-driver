@@ -25,21 +25,21 @@
 9. The pin moves only when a new upstream release changes the driver.
    The driver's version is upstream's four numbers with our label, such as `0.7.216.115-bc250.1`. The last number
    counts our builds of one pin. The device is named `BC-250 GPU (bc250-windows-driver)`.
-10. A change to the driver's code only removes a safeguard. A change to upstream's build script only serves our build.
-11. The build leaves out these safeguards:
+10. The build leaves out these safeguards:
     - the boot-loop guard, which refuses the driver after 2 unconfirmed starts
     - the desktop path closure
     - the clock closure, for each of its three reasons
     - the graphics core fallback
     And check for new safeguards that can be left out.
-12. The install leaves out everything that isn't the driver:
+11. The install leaves out everything that isn't the driver:
     - the control app
     - the EFI stage, `bc250-stage.efi`
     - the core and CU unlocks
     - system tuning, HIP and the models
     - wallpapers, the start picture and upscaling
     And check for new additions that can be left out.
-13. The install never runs upstream's installer or uninstaller unless a test is needed.
+12. The install never runs upstream's installer or uninstaller unless a test is needed.
+--WE DON'T USE THIS NUMBER! WE JUMP TO 14 AFTER 12--
 14. The install puts the driver's tools in `C:\Program Files\amdgpu-wddm\tools`.
 15. The install starts from clean settings, or it says what it carries over.
 16. The remove never depends on a removal record of upstream's.
@@ -60,7 +60,7 @@
 25. Text is American English, in short plain sentences. Every text file is LF.
 26. The install, the remove and the driver run on a BC-250 only. The install and the remove refuse on a machine without the BC-250's GPU, PCI `1002:13FE`.
 27. The owner runs every board step that restarts the board. Claude gives the commands one at a time.
-28. A restore point and a restorable backup is made before any board change.
+28. A restore point is made before any board change. A restorable backup is optional: it takes about an hour.
 29. Users install the driver through the bc250-windows app. The manual steps are only in the wiki's Development chapter, on Install by hand.
 30. Our safeguards before every install or update are the stock BIOS P5.00, a restore point and a restorable backup
     of the board. Install by hand gives every PowerShell command they need.

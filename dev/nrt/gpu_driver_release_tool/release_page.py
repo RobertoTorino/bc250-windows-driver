@@ -423,6 +423,7 @@ class ReleasePage(QWidget):
                                   "waits for CI and makes the draft release. It stops at the test.",
                                   rp.commit_command()):
             return
+        window.commands.clear_logs()            # a new run: the logs of the runs before go
         if release.taken:
             try:
                 written = rp.next_build(window.root, release)

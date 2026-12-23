@@ -5,6 +5,7 @@ tested with answers of our own: no test goes over the network."""
 import importlib.util
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("check_deps", ROOT / "tools" / "check_deps.py")
@@ -254,6 +255,19 @@ def test_upstream_with_patches_that_fail_says_they_need_work():
                                    patches=lambda commit: (False, "0001-no-safeguards.patch does not apply anymore"))
     assert "    our patches on the new release: 0001-no-safeguards.patch does not apply anymore" in lines
     assert lines[-1] == "    The driver's source changed, and our patches need work before the pin can move."
+
+
+def test_only_a_patch_that_fails_counts_as_not_applying(monkeypatch):
+    monkeypatch.setattr(check_deps.shutil, "which", lambda name: name)
+
+    def tried(code, stdout="", stderr=""):
+        return check_deps.try_patches("0" * 40, lambda command: SimpleNamespace(returncode=code, stdout=stdout, stderr=stderr))
+
+    assert tried(0) == (True, "every patch still applies")
+    assert tried(1, stderr="\x1b[31;1m0001-no-safeguards.patch does not apply to commit 0\x1b[0m") \
+        == (False, "0001-no-safeguards.patch does not apply anymore")
+    assert tried(1, stderr="tar: Cannot connect to C: resolve failed\nunpacking x.zip failed (128)") \
+        == (None, "not known: build.ps1 stopped before it could tell")
 
 
 def test_a_tag_that_is_not_plain_never_reaches_a_title():

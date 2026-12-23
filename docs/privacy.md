@@ -33,6 +33,7 @@ It also deletes that list when it is there.
 The scripts for [tests on the board](board-tests.md) send nothing anywhere either:
 
 - `restart-log.ps1` writes the driver's log to `C:\ProgramData\bc250-windows-driver\restart-log`.
+- `cu-unlock.ps1` writes the board's CU masks as a setting of the driver, in the registry.
 - `refresh-test.ps1` writes its log to `%LOCALAPPDATA%\bc250-windows-driver\refresh-test`.
 - `freeze-watch.ps1` runs on another PC of yours. It connects to the board over SSH, and writes its two logs on that PC.
 - `footprint.ps1` writes its pictures beside itself, in the bundle's `board` folder. A picture holds the whole

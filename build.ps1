@@ -8,6 +8,10 @@
 #       release zip of the same tag, with our bc250kmd.sys and the eight AMD firmware files, a new catalog and the
 #       signature of the certificate "BC-250 driver test signing" in this user's certificate store. Last it makes
 #       the bundle, the folder that goes to the board: the package, the certificate, install.ps1 and the tools.
+#   pwsh -File build.ps1 -Flavour lab
+#       the same build with upstream's raw test commands in the kernel driver and in bc250kmd_cli.exe, for the
+#       driver's developer. It has a folder and a version of its own, and leaves the normal build as it is. The
+#       user-mode files are the same in both: upstream publishes no lab files.
 #   pwsh -File build.ps1 -PatchesOnly
 #       stops after the patches: the check that they still apply to the pinned commit. It needs no WDK, no compiler
 #       and no certificate, so CI runs it.
@@ -21,12 +25,13 @@
 # The build only makes files. It installs nothing, and the driver never runs on the development machine.
 # Downloads and output go beside the repository: <Root>\ref, <Root>\scratch and <Root>\toolchain. The WDK and SDK
 # NuGet packages must be in <Root>\toolchain\nuget, as upstream's docs/build.md describes.
-param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$PatchesOnly, [switch]$Check, [switch]$Menu, [string]$TryCommit = '')
+param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$PatchesOnly, [switch]$Check, [switch]$Menu, [string]$TryCommit = '',
+  [ValidateSet('release', 'lab')][string]$Flavour = 'release')
 $ErrorActionPreference = 'Stop'
 # The pin. Commit is the one upstream's tag names. Msvc is the compiler version, as VC\Tools\MSVC names its folder.
-$Tag = 'v0.7.216.117-tester.39v5'
-$Commit = '06ed42694ed640df2e4ab6edec6438e5b79edc15'
-$UpstreamVersion = '0.7.216.117-tester.39v5'
+$Tag = 'v0.7.216.122-tester.39v10'
+$Commit = 'e5210d3a93f61b0c64e2f0c20817f640b3ab3b44'
+$UpstreamVersion = '0.7.216.122-tester.39v10'
 if ($TryCommit) {
   if (-not $PatchesOnly) { throw '-TryCommit goes with -PatchesOnly: only the pinned commit is built' }
   if ($TryCommit -notmatch '\A[0-9a-f]{40}\z') { throw "-TryCommit takes a full commit ID, 40 hexadecimal characters" }
@@ -35,7 +40,8 @@ if ($TryCommit) {
 # Our version: upstream's four numbers, so that every part of the package agrees on them, with our own label.
 # Build counts our builds of this pin.
 $Build = 1
-$Version = ($UpstreamVersion -split '-')[0] + "-bc250.$Build"
+$Lab = $Flavour -eq 'lab'
+$Version = ($UpstreamVersion -split '-')[0] + "-bc250.$Build" + $(if ($Lab) { '.lab' })
 $DeviceLabel = 'bc250-windows-driver'
 $Msvc = '14.44.35207'
 $KitVersion = '10.0.26100.0'
@@ -44,20 +50,23 @@ $KitVersion = '10.0.26100.0'
 $FirmwareCommit = '2b8daaf611fbade74f26a5b58ec1defe6a02f5e0'
 # Upstream's release zip of the same tag, for the user-mode files. The SHA-256 is the one in its nagi-update.json.
 $ReleaseZip = Join-Path $Root "ref\amdgpu-wddm-release\amdgpu-wddm-tester-$UpstreamVersion.zip"
-$ReleaseSha256 = 'E177AC16408591F0CA7B13A5148693F3F3710AE019EB76F70EEDD6BEBE02D19C'
+$ReleaseSha256 = '18D346B041738AB85C9D68292E2B94233E624BEEB1990B2E7B5DE643C932E992'
 $CertSubject = 'CN=BC-250 driver test signing'
 
 $Zip = Join-Path $Root "ref\amdgpu-wddm-$Commit.zip"
 $Work = Join-Path $Root 'scratch\bc250-windows-driver'
-$Src = Join-Path $Work $(if ($TryCommit) { 'src-try' } else { 'src' })
-$Out = Join-Path $Work 'out'
+$Src = Join-Path $Work $(if ($TryCommit) { 'src-try' } elseif ($Lab) { 'src-lab' } else { 'src' })
+$Out = Join-Path $Work $(if ($Lab) { 'out-lab' } else { 'out' })
 $Kits = Join-Path $Root 'toolchain\nuget'
 $Inf2Cat = Join-Path $Kits "microsoft.windows.wdk.x64\c\bin\$KitVersion\x86\Inf2Cat.exe"
 $SignTool = Join-Path $Kits "microsoft.windows.sdk.cpp\c\bin\$KitVersion\x64\signtool.exe"
+# Windows' own tar. In Git Bash, Git's tar comes first on the PATH, and it takes the C: of a path for a host.
+$Tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 
 if ($Menu) {
   # Each choice runs this script again in a process of its own, so that a build that stops leaves the menu open.
-  $choices = [ordered]@{ '1' = @('Check what the build needs', '-Check'); '2' = @('Check the patches only', '-PatchesOnly'); '3' = @('Build', $null) }
+  $choices = [ordered]@{ '1' = @('Check what the build needs', '-Check'); '2' = @('Check the patches only', '-PatchesOnly'); '3' = @('Build', $null)
+    'L' = @("Build the lab version, for the driver's developer", @('-Flavour', 'lab')) }
   while ($true) {
     ''
     "bc250-windows-driver $Version"
@@ -101,12 +110,12 @@ if ($Check) {
     $cl = & $vswhere -all -products * -property installationPath | ForEach-Object { Join-Path $_ "VC\Tools\MSVC\$Msvc\bin\Hostx64\x64\cl.exe" } |
       Where-Object { Test-Path $_ } | Select-Object -First 1
   }
-  $certs = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $CertSubject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) })
+  $certs = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $CertSubject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | Sort-Object NotBefore -Descending)
   $patches = @(Get-ChildItem (Join-Path $PSScriptRoot 'patches') -Filter *.patch)
   $needed = @(
     @('PowerShell 7', ($PSVersionTable.PSVersion.Major -ge 7), [string]$PSVersionTable.PSVersion),
     @('git', [bool](Get-Command git -ErrorAction SilentlyContinue), 'applies the patches'),
-    @('tar', [bool](Get-Command tar -ErrorAction SilentlyContinue), 'unpacks the source'),
+    @('tar', (Test-Path $Tar), 'unpacks the source'),
     @('python', [bool](Get-Command python -ErrorAction SilentlyContinue), 'fetches the firmware'),
     @('the WDK package', (Test-Path (Join-Path $Kits 'microsoft.windows.wdk.x64')), $Kits),
     @('Inf2Cat', (Test-Path $Inf2Cat), $Inf2Cat),
@@ -145,7 +154,7 @@ if (Test-Path $Src) { Remove-Item $Src -Recurse -Force }
 New-Item -ItemType Directory -Force $Src | Out-Null
 # The archive holds one top folder, which is left out of the paths. The folders the kernel driver's build never
 # reads stay packed: they are most of the archive.
-& tar -xf $Zip -C $Src --strip-components=1 --exclude='*/evidence/*' --exclude='*/experiments/*' --exclude='*/compute/*' --exclude='*/docs/*'
+& $Tar -xf $Zip -C $Src --strip-components=1 --exclude='*/evidence/*' --exclude='*/experiments/*' --exclude='*/compute/*' --exclude='*/docs/*'
 if ($LASTEXITCODE -ne 0) { throw "unpacking $Zip failed ($LASTEXITCODE)" }
 if (-not (Test-Path (Join-Path $Src 'driver\kmd\build.ps1'))) { throw "$Zip holds no driver\kmd\build.ps1" }
 
@@ -168,7 +177,7 @@ if ($PatchesOnly) {
 
 "compile and link, with upstream's driver\kmd\build.ps1"
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
-& pwsh -NoProfile -File (Join-Path $Src 'driver\kmd\build.ps1') -Kits $Kits -Out $Out -CompileOnly -MsvcVersion $Msvc -PackageVersion $Version |
+& pwsh -NoProfile -File (Join-Path $Src 'driver\kmd\build.ps1') -Kits $Kits -Out $Out -CompileOnly -MsvcVersion $Msvc -PackageVersion $Version -Flavour $Flavour |
   Where-Object { $_ -match '^(msvc:|flavour|stack budget|flavour gate|compiled)|error|warning|failed|rc-header' }
 if ($LASTEXITCODE -ne 0) { throw "upstream's build script failed ($LASTEXITCODE)" }
 $sys = Join-Path $Out 'bc250kmd.unsigned.sys'
@@ -227,7 +236,7 @@ $inf = $identity.Replace($inf, "; bc250-windows-driver $Version, bc250kmd.sys bu
 [IO.File]::WriteAllText($infPath, $inf, (New-Object Text.UTF8Encoding $false))
 
 "catalog and signature"
-$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $CertSubject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | Select-Object -First 1
+$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $CertSubject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | Sort-Object NotBefore -Descending | Select-Object -First 1
 if (-not $cert) { throw "no certificate '$CertSubject' with a private key in this user's store" }
 & $inf2cat "/driver:$Pkg" '/os:10_X64' | Where-Object { $_ -match 'error|warning|Signability|Catalog generation' } | ForEach-Object { "  $_" }
 if ($LASTEXITCODE -ne 0) { throw "Inf2Cat failed ($LASTEXITCODE)" }
@@ -253,7 +262,7 @@ Copy-Item (Join-Path $PSScriptRoot 'install.ps1') $Bundle
 Copy-Item (Join-Path $PSScriptRoot 'install.cmd') $Bundle
 # Our scripts for tests on the board, in a folder of their own: the install copies only the driver's tools.
 New-Item -ItemType Directory -Force (Join-Path $Bundle 'board') | Out-Null
-foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
+foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1', 'cu-unlock.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
 $files = "amdgpu-wddm-tester-$UpstreamVersion/files/"
 $tools = 'bc250kmd_cli.exe', 'bc250control.dll', 'vulkaninfo.exe', 'amdgpu-state-installer.exe'
 $z = [IO.Compression.ZipFile]::OpenRead($ReleaseZip)
@@ -269,6 +278,23 @@ try {
     [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to, $true)
   }
 } finally { $z.Dispose() }
+if ($Lab) {
+  # Upstream's release zip has the release tools, which do not know the lab commands. Upstream's own script builds and
+  # tests the lab ones, with the compiler of this build in place of upstream's clang.
+  "lab tools: bc250kmd_cli.exe and bc250control.dll, with upstream's tools\win\bc250kmd_cli\build.ps1"
+  $cli = Join-Path $Out 'cli'
+  # One of upstream's tests wants this folder. Upstream's scripts take the newest compiler, so the copy gets ours.
+  New-Item -ItemType Directory -Force (Join-Path $Root 'scratch\tmp') | Out-Null
+  $finder = Join-Path $Src 'tools\build\umd-compiler.ps1'
+  $text = [IO.File]::ReadAllText($finder)
+  $newest = '$version = (Get-Content -LiteralPath $versionFile -Raw).Trim()'
+  if (([regex]::Matches($text, [regex]::Escape($newest))).Count -ne 1) { throw "umd-compiler.ps1: expected one '$newest'" }
+  [IO.File]::WriteAllText($finder, $text.Replace($newest, "`$version = '$Msvc'"))
+  & pwsh -NoProfile -File (Join-Path $Src 'tools\win\bc250kmd_cli\build.ps1') -Kits $Kits -Out $cli -Lab -Compiler msvc -MsvcReason 'bc250-windows-driver builds with one compiler' |
+    Where-Object { $_ -match '^(Visual Studio tools|  PASS|  FAIL|  PASS:)|error|failed' }
+  if ($LASTEXITCODE -ne 0) { throw "building the lab tools failed ($LASTEXITCODE)" }
+  foreach ($f in 'bc250kmd_cli.exe', 'bc250control.dll') { Copy-Item (Join-Path $cli $f) (Join-Path $Bundle "tools\$f") -Force }
+}
 foreach ($t in $tools) { if (-not (Test-Path (Join-Path $Bundle "tools\$t"))) { throw "$ReleaseZip holds no payload/tools/$t" } }
 # LunarG's Vulkan Runtime installer, which upstream's release carries: Windows has no Vulkan loader of its own, and
 # four of the driver's libraries load vulkan-1.dll. The install runs it when a loader is missing or older.
@@ -292,6 +318,9 @@ $record = [ordered]@{ schema = 1; version = $Version; upstream_tag = $Tag; upstr
   files = @($list) }
 [IO.File]::WriteAllText((Join-Path $Bundle 'bundle.json'), ($record | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
 "bundle: $Bundle, $(@($list).Count) files and install.ps1"
+# A new release can write to a new place. The build stops when install.ps1's remove does not know it.
+& python -B (Join-Path $PSScriptRoot 'tools\check_remove.py') $Bundle
+if ($LASTEXITCODE -ne 0) { throw 'the remove does not know every place of this release: see the lines above, then install.ps1 and tools\check_remove.py' }
 # One file to carry to the board: the bundle folder as a zip, with the folder as its top entry.
 $BundleZip = Join-Path $Out "bc250-windows-driver-$Version.zip"
 if (Test-Path $BundleZip) { Remove-Item $BundleZip -Force }

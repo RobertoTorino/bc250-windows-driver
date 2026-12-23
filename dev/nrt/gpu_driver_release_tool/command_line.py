@@ -304,6 +304,17 @@ class CommandLine(QWidget):
             return None
         return self.log_dir / f"commands-{datetime.date.today():%Y-%m-%d}.log"
 
+    def clear_logs(self) -> None:
+        """Deletes the logs of the runs before: Commit starts a new run (release_page.commit()). Only this tool's own
+        files, commands-<date>.log; one that is open elsewhere stays."""
+        if self.log_dir is None:
+            return
+        for path in self.log_dir.glob("commands-*.log"):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
     def _log(self, text: str) -> None:
         path = self.log_file()
         if path is None:

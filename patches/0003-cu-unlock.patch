@@ -1,0 +1,577 @@
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.122-tester.39v10.
+They add a CU unlock with a board's own masks: the register writes of bc250-cu-unlock.sh (bc250-bazzite), at the end of
+each GPU start. It is off until tools/board/cu-unlock.ps1 sets the masks. Upstream's CuMode is not used.
+
+Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0).
+Required Notice: Unofficial community project, not affiliated with or endorsed by AMD, ASRock or Microsoft. Genuine releases are published only by D-Ogi, as source code with signed checksums (see SECURITY.md). Tester pre-releases are binary zips published by D-Ogi on the GitHub releases page of D-Ogi/amdgpu-wddm, with their SHA256 in the release notes and in manifest.json. A binary obtained anywhere else does not come from this project.
+
+diff --git a/driver/kmd/bc250kmd.h b/driver/kmd/bc250kmd.h
+index f31c0efd..534e1011 100644
+--- a/driver/kmd/bc250kmd.h
++++ b/driver/kmd/bc250kmd.h
+@@ -821,6 +821,11 @@ ULONG GuardConsumeSetting(_In_z_ PCWSTR Name, ULONG Default);  // the same, and
+ // BC250_CURSOR_SETTING_* bits that dcn_cursor.c takes at the start. Not a catalog setting (guard.c says why).
+ void GuardReadHardwarePointer(_In_ PDRIVER_OBJECT DriverObject);
+ ULONG GuardHardwarePointerSetting(void);
++// bc250-windows-driver: CuUnlockMasks and CuUnlockOnce (REG_DWORD under Parameters, read only in DriverEntry, absent =
++// off). Commit gives the masks for this start, or 0, and marks a one-time request as used, on the disk, before it
++// answers. PASSIVE_LEVEL. Not catalog settings (guard.c says why).
++void GuardReadCuUnlock(_In_ PDRIVER_OBJECT DriverObject);
++ULONG GuardCommitCuUnlock(void);
+ // BD-296: DwmForceCpu (REG_DWORD under Parameters, the copy of the router's kill switch, read only in DriverEntry,
+ // both flavours, absent = off): nonzero when this start is on the CPU desktop route by the kill switch.
+ void GuardReadDesktopKillSwitch(_In_ PDRIVER_OBJECT DriverObject);
+diff --git a/driver/kmd/cumode.c b/driver/kmd/cumode.c
+index acb6bbc9..7d48b5a8 100644
+--- a/driver/kmd/cumode.c
++++ b/driver/kmd/cumode.c
+@@ -134,6 +134,50 @@ static void CuModeRlcHook(struct amdgpu_device* adev, void* ctx,
+                  (ULONG)s->Hw.applied, (ULONG)s->Hw.reason);
+ }
+ 
++// bc250-windows-driver: the board's own masks, under the same conditions as CuModeHook. Runs at the end of the last
++// stage of a start and of a retained resume, and inside the GFX-only soft reset.
++static void CuUnlockHook(struct amdgpu_device* adev, void* ctx,
++                         void (*select)(struct amdgpu_device* adev, u32 se, u32 sh, u32 instance))
++{
++    BC250_CU_MODE_STATE* s = CONTAINING_RECORD(ctx, BC250_CU_MODE_STATE, Hw);
++    BC250_SEQUENCE* sequence = (BC250_SEQUENCE*)adev->backend;
++    const struct bc250_cu_unlock* u = &s->Unlock;
++    KIRQL irql;
++    if (!u->armed || sequence == NULL || sequence->Plan || !NT_SUCCESS(sequence->Fault)) return;
++    if (!bc250_cu_unlock_apply(adev, &s->Hw, &s->Unlock, (bc250_cu_select_fn)select)) {
++        GuardLog("cuunlock: not applied, the CU mode left %lu CUs and reason %lu", (ULONG)s->Hw.applied,
++                 (ULONG)s->Hw.reason);
++        return;
++    }
++    KeAcquireSpinLock(&s->SnapLock, &irql);
++    s->Snap = s->Hw;
++    KeReleaseSpinLock(&s->SnapLock, irql);
++    GuardLog("cuunlock: %s, %lu CUs, masks 0x%02X,0x%02X,0x%02X,0x%02X read back 0x%02X,0x%02X,0x%02X,0x%02X, reason %lu",
++             u->held ? "applied" : "FAILED, stock put back", (ULONG)u->cus, u->mask[0], u->mask[1], u->mask[2],
++             u->mask[3], u->read_spi[0], u->read_spi[1], u->read_spi[2], u->read_spi[3], (ULONG)u->reason);
++    GuardLog("cuunlock: RLC_PG_ALWAYS_ON_WGP_MASK 0x%08X -> 0x%08X, RLC_PG_CNTL after the RLC stage 0x%08X",
++             u->aon_before, u->aon_after, s->Hw.rlc_pg_cntl_after);
++}
++
++// PASSIVE_LEVEL, from CuModePrepare: whether this start has masks. Only next to a plain CuMode 24 on 1002:13FE.
++static void CuUnlockPrepare(BC250_CU_MODE_STATE* S)
++{
++    ULONG packed;
++    if (S->PciId != 0x13FE1002ul || S->Decision.mode != BC250_CU_MODE_STOCK ||
++        S->Decision.reason != BC250_CU_REASON_NONE) {
++        GuardLog("cuunlock: off, PCI id 0x%08X, CuMode gives %lu with reason %lu", S->PciId,
++                 (ULONG)S->Decision.mode, (ULONG)S->Decision.reason);
++        return;
++    }
++    packed = GuardCommitCuUnlock();
++    if (packed == 0) return;
++    if (!bc250_cu_unlock_masks(packed, S->Unlock.mask)) {
++        GuardLog("cuunlock: CuUnlockMasks 0x%08X refused, every array needs 3, 4 or 5 of its 5 WGPs", packed);
++        return;
++    }
++    S->Unlock.armed = 1;
++}
++
+ static BOOLEAN QueryPresent(PCWSTR Name, unsigned int* Value)
+ {
+     ULONG value = 0;
+@@ -226,6 +270,7 @@ void CuModePrepare(BC250_DEVICE* Device)
+     RtlZeroMemory(r, sizeof(*r));
+     RtlZeroMemory(d, sizeof(*d));
+     RtlZeroMemory(&s->Hw, sizeof(s->Hw));
++    RtlZeroMemory(&s->Unlock, sizeof(s->Unlock));
+     s->Installed = FALSE;
+ 
+     r->mode_present = QueryPresent(CU_SETTING_MODE, &r->mode);
+@@ -298,6 +343,7 @@ InstallStock:
+     s->Hw.have_stock = s->StockRecord;
+     s->Hw.mode = d->mode;
+     s->Hw.disable = d->mode == BC250_CU_MODE_FULL ? d->disable : 0;
++    CuUnlockPrepare(s);
+ 
+     ExAcquireFastMutex(&Device->GartLock);
+     status = GartDevice(Device, &adev, &enabled);
+@@ -305,6 +351,7 @@ InstallStock:
+         adev->gfx.cu_mode_ctx = &s->Hw;
+         adev->gfx.cu_mode_hook = CuModeHook;
+         adev->gfx.cu_mode_rlc_hook = CuModeRlcHook;
++        adev->gfx.cu_unlock_hook = CuUnlockHook;
+         s->Installed = TRUE;
+     }
+     ExReleaseFastMutex(&Device->GartLock);
+diff --git a/driver/kmd/cumode.h b/driver/kmd/cumode.h
+index ab36047b..e5391c33 100644
+--- a/driver/kmd/cumode.h
++++ b/driver/kmd/cumode.h
+@@ -18,6 +18,7 @@ typedef struct _BC250_CU_MODE_STATE {
+     // The hook's context: filled before the constants stage, read after it. Stays installed for the
+     // whole device start, so a retained-power resume re-runs the stage with the mode that stuck.
+     struct bc250_cu_mode_hw Hw;
++    struct bc250_cu_unlock Unlock;      // bc250-windows-driver: the board's own masks, beside Hw for the same hook
+     BOOLEAN Installed;                  // Hw is adev->gfx.cu_mode_ctx
+     BOOLEAN StockRecord;                // this boot's stock came from the volatile record
+     BOOLEAN Pending;                    // Pending is durable on disk for this start's 40
+diff --git a/driver/kmd/entry.c b/driver/kmd/entry.c
+index ff5d9540..29e741e8 100644
+--- a/driver/kmd/entry.c
++++ b/driver/kmd/entry.c
+@@ -91,6 +91,7 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
+     InteropDriverInit();    // \Callback\PowerState: a clean restart ends the GPU DWM session (BD-059)
+     GuardStage(StageDriverEntry);
+     GuardReadHardwarePointer(DriverObject);        // read only, taken by DcnCursorPrepare at StartDevice
++    GuardReadCuUnlock(DriverObject);               // bc250-windows-driver: read only, taken by CuModePrepare
+     GuardReadDesktopKillSwitch(DriverObject);      // BD-296: read only, taken by WddmStart (GDI capability, MPO gate)
+     GuardReadDesktopDxvk(DriverObject);            // BD-223: read only, taken by WddmStart (MPO desktop gate)
+     GuardReadLargePagesSmallCarveout(DriverObject); // read only, taken by WddmStart (the VRAM segment layout)
+diff --git a/driver/kmd/gfx.c b/driver/kmd/gfx.c
+index 27bc2de9..7f165899 100644
+--- a/driver/kmd/gfx.c
++++ b/driver/kmd/gfx.c
+@@ -87,6 +87,9 @@ static int StageInterrupts(struct amdgpu_device* adev)
+     if (result == 0) result = bc250_irq_hw_init(adev);
+     if (result == 0) result = bc250_nbio_enable_doorbell_selfring_aperture(adev, true);     // refuses a doorbell base of 0
+     if (result == 0) result = bc250_irq_late_init(adev);
++    // bc250-windows-driver: the board's own CU masks, at the end of the last stage. A start and a retained resume
++    // both end here, after the ring tests and before the first submission.
++    if (result == 0) bc250_gfx_cu_unlock(adev);
+     return result;
+ }
+ 
+diff --git a/driver/kmd/guard.c b/driver/kmd/guard.c
+index bd4e7260..06aec797 100644
+--- a/driver/kmd/guard.c
++++ b/driver/kmd/guard.c
+@@ -262,6 +262,68 @@ ULONG GuardHardwarePointerSetting(void)
+     return g_HardwarePointer;
+ }
+ 
++// bc250-windows-driver: the CU unlock with the board's own masks (cumode.c), both REG_DWORD under Parameters:
++//   CuUnlockMasks     one byte per shader array, SE0.SH0 in the lowest; absent or 0 = off
++//   CuUnlockOnce      absent or 0 = at every start; another number = for one start, the number names the request
++// Not catalog settings, for the reason of EnableHardwarePointer above. The driver may not write in Parameters, so a
++// one-time request is marked as used in its persistent state, CuUnlockOnceUsed, written and flushed before the masks
++// are handed out. A start that hangs with the masks is then followed by a stock start.
++static PDRIVER_OBJECT g_CuUnlockDriverObject;
++static ULONG g_CuUnlockMasks, g_CuUnlockOnce;
++
++void GuardReadCuUnlock(_In_ PDRIVER_OBJECT DriverObject)
++{
++    HANDLE key;
++    NTSTATUS status, once = STATUS_OBJECT_NAME_NOT_FOUND;
++    ULONG masks = 0, request = 0;
++
++    g_CuUnlockDriverObject = DriverObject;
++    status = IoOpenDriverRegistryKey(DriverObject, DriverRegKeyParameters, KEY_QUERY_VALUE, 0, &key);
++    if (NT_SUCCESS(status)) {
++        status = ParameterDword(key, L"CuUnlockMasks", &masks);
++        once = ParameterDword(key, L"CuUnlockOnce", &request);
++        ZwClose(key);
++    }
++    // A one-time value that is there and cannot be read must not turn into "at every start".
++    if (!NT_SUCCESS(once) && once != STATUS_OBJECT_NAME_NOT_FOUND) status = once;
++    g_CuUnlockMasks = NT_SUCCESS(status) ? masks : 0;
++    g_CuUnlockOnce = NT_SUCCESS(once) ? request : 0;
++    GuardLog("cuunlock: setting CuUnlockMasks 0x%08X CuUnlockOnce 0x%08X (0x%08X, 0x%08X)", g_CuUnlockMasks,
++             g_CuUnlockOnce, status, once);
++}
++
++ULONG GuardCommitCuUnlock(void)
++{
++    UNICODE_STRING name;
++    HANDLE key;
++    NTSTATUS status;
++    ULONG used = 0, request = g_CuUnlockOnce;
++
++    if (g_CuUnlockMasks == 0 || request == 0) return g_CuUnlockMasks;
++    status = IoOpenDriverRegistryKey(g_CuUnlockDriverObject, DriverRegKeyPersistentState,
++                                     KEY_QUERY_VALUE | KEY_SET_VALUE, 0, &key);
++    if (!NT_SUCCESS(status)) {
++        GuardLog("cuunlock: one-time request 0x%08X not used: persistent state not opened 0x%08X", request, status);
++        return 0;
++    }
++    status = ParameterDword(key, L"CuUnlockOnceUsed", &used);
++    if (NT_SUCCESS(status) && used == request) {
++        ZwClose(key);
++        GuardLog("cuunlock: one-time request 0x%08X was used by an earlier start, stock", request);
++        return 0;
++    }
++    RtlInitUnicodeString(&name, L"CuUnlockOnceUsed");
++    status = ZwSetValueKey(key, &name, 0, REG_DWORD, &request, sizeof(request));
++    if (NT_SUCCESS(status)) status = ZwFlushKey(key);
++    ZwClose(key);
++    if (!NT_SUCCESS(status)) {
++        GuardLog("cuunlock: one-time request 0x%08X not used: its mark is not on the disk 0x%08X", request, status);
++        return 0;
++    }
++    GuardLog("cuunlock: one-time request 0x%08X marked as used, for this start only", request);
++    return g_CuUnlockMasks;
++}
++
+ // BD-296: the router's kill switch DwmForceCpu, as the KMD sees it. The router reads it from
+ // HKLM\SOFTWARE\amdgpu-wddm\DesktopRouter. The KMD reads the copy in its own Parameters key, read only, through
+ // IoOpenDriverRegistryKey: an absolute path to the SOFTWARE hive is a driver isolation violation (Driver Verifier
+diff --git a/driver/shim/bc250_cu_mode.c b/driver/shim/bc250_cu_mode.c
+index 3bbd69e6..24f25e54 100644
+--- a/driver/shim/bc250_cu_mode.c
++++ b/driver/shim/bc250_cu_mode.c
+@@ -402,3 +402,108 @@ void bc250_cu_mode_after_rlc(struct amdgpu_device *adev, void *ctx, bc250_cu_sel
+ 	hw->applied = hw->reason == BC250_CU_REASON_RESTORE_FAILED ? 0 : BC250_CU_MODE_STOCK;
+ 	publish(hw);
+ }
++
++/* ---- bc250-windows-driver: the CU unlock with a board's own masks -------------------------------- */
++
++static unsigned int wgp_count(unsigned int mask)
++{
++	unsigned int n = 0;
++
++	for (; mask != 0; mask &= mask - 1u)
++		n++;
++	return n;
++}
++
++int bc250_cu_unlock_masks(unsigned int packed, unsigned int *mask)
++{
++	unsigned int k;
++
++	for (k = 0; k < BC250_CU_SA_MAX; k++) {
++		unsigned int m = (packed >> (8u * k)) & 0xFFu;
++
++		if ((m & ~wgp_mask(BC250_CU_WGP_MAX)) != 0 || wgp_count(m) < 3u)
++			return 0;
++	}
++	for (k = 0; k < BC250_CU_SA_MAX; k++)
++		mask[k] = (packed >> (8u * k)) & 0xFFu;
++	return 1;
++}
++
++int bc250_cu_unlock_apply(struct amdgpu_device *adev, struct bc250_cu_mode_hw *hw,
++			  struct bc250_cu_unlock *u, bc250_cu_select_fn select)
++{
++	unsigned int have_cc[BC250_CU_SA_MAX], have_spi[BC250_CU_SA_MAX];
++	unsigned int i, j, k, all = 0;
++	int mismatch = 0;
++
++	if (hw == NULL || u == NULL || select == NULL || !u->armed)
++		return 0;
++	u->held = 0;
++	u->cus = 0;
++	/* The masks are for this part's 2 x 2 x 5 layout, and the way back needs the stock of this boot. */
++	if (!hw->ran || hw->applied != BC250_CU_MODE_STOCK || hw->se_count != 2u || hw->sh_per_se != 2u ||
++	    hw->wgps_per_sa != BC250_CU_WGP_MAX) {
++		u->reason = BC250_CU_REASON_TOPOLOGY;
++		u->armed = 0;
++		return 0;
++	}
++	u->reason = BC250_CU_REASON_NONE;
++	u->aon_before = RREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK);
++
++	/* The script's order: CC for all SAs at once, then CC and SPI of each SA, then the RLC's mask. */
++	select(adev, 0xffffffff, 0xffffffff, 0xffffffff);
++	WREG32_SOC15(GC, 0, mmCC_GC_SHADER_ARRAY_CONFIG, 0);
++	for (i = 0; i < hw->se_count; i++) {
++		for (j = 0; j < hw->sh_per_se; j++) {
++			k = i * hw->sh_per_se + j;
++			select(adev, i, j, 0xffffffff);
++			WREG32_SOC15(GC, 0, mmCC_GC_SHADER_ARRAY_CONFIG, 0);
++			WREG32_SOC15(GC, 0, mmSPI_PG_ENABLE_STATIC_WGP_MASK, u->mask[k]);
++			all |= u->mask[k];
++		}
++	}
++	select(adev, 0xffffffff, 0xffffffff, 0xffffffff);
++	WREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK, all);
++	hw->wrote = 1;
++
++	/* As in the script only the SPI mask decides: it is what sends work to a WGP. */
++	for (i = 0; i < hw->se_count; i++) {
++		for (j = 0; j < hw->sh_per_se; j++) {
++			k = i * hw->sh_per_se + j;
++			select(adev, i, j, 0xffffffff);
++			read_sa(adev, &hw->cc[k], &hw->user[k], &hw->spi[k]);
++			u->read_spi[k] = hw->spi[k];
++			if (bc250_cu_active_wgps_spi(hw->spi[k], hw->wgps_per_sa) != u->mask[k])
++				mismatch = 1;
++		}
++	}
++	if (mismatch) {
++		/* Stock on every SA, whatever the registers say now: a write that did not read back is
++		 * no reason to skip the SA. write_and_verify() skips only what equals its target. */
++		stock_targets(hw);
++		for (k = 0; k < hw->sa_count; k++) {
++			have_cc[k] = ~hw->target_cc[k];
++			have_spi[k] = ~hw->target_spi[k];
++		}
++		u->reason = write_and_verify(adev, hw, select, have_cc, have_spi) ?
++			    BC250_CU_REASON_RESTORE_FAILED : BC250_CU_REASON_READBACK;
++		select(adev, 0xffffffff, 0xffffffff, 0xffffffff);
++		WREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK, u->aon_before);
++		hw->reason = u->reason;
++		if (u->reason == BC250_CU_REASON_RESTORE_FAILED)
++			hw->applied = 0;
++		u->armed = 0;
++	}
++	select(adev, 0xffffffff, 0xffffffff, 0xffffffff);
++	u->aon_after = RREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK);
++	publish(hw);
++	/* CC names every WGP here, also one the board's mask leaves out. The count the caps report is the
++	 * SPI's: no wave reaches a WGP it leaves out. After a failed way back publish()'s union stays. */
++	for (k = 0; k < hw->sa_count; k++) {
++		if (u->reason != BC250_CU_REASON_RESTORE_FAILED)
++			hw->active_wgps[k] = bc250_cu_active_wgps_spi(hw->spi[k], hw->wgps_per_sa);
++		u->cus += 2u * wgp_count(bc250_cu_active_wgps_spi(hw->spi[k], hw->wgps_per_sa));
++	}
++	u->held = !mismatch;
++	return 1;
++}
+diff --git a/driver/shim/bc250_gfx.c b/driver/shim/bc250_gfx.c
+index e1e651d1..9ed245d8 100644
+--- a/driver/shim/bc250_gfx.c
++++ b/driver/shim/bc250_gfx.c
+@@ -403,6 +403,13 @@ static void bc250_get_cu_tcc_info(struct amdgpu_device *adev)
+ 		((u64)RREG32_SOC15(GC, 0, mmCGTS_USER_TCC_DISABLE) << 16);
+ }
+ 
++/* bc250-windows-driver: not amdgpu. See bc250_cu_unlock_apply(). */
++void bc250_gfx_cu_unlock(struct amdgpu_device *adev)
++{
++	if (adev->gfx.cu_unlock_hook)
++		adev->gfx.cu_unlock_hook(adev, adev->gfx.cu_mode_ctx, bc250_select_se_sh);
++}
++
+ int bc250_gfx_constants_init(struct amdgpu_device *adev)
+ {
+ 	u32 tmp;
+@@ -2338,6 +2345,10 @@ static int bc250_gfx10_pulse_gfx_soft_reset(struct amdgpu_device *adev, u32 rese
+ 		WREG32_SOC15(GC, 0, mmCP_DEVICE_ID, cp_device_id);
+ 	}
+ 
++	/* bc250-windows-driver: the pulse covers the SPI, and whether its CU mask survives is not
++	 * measured. So the board's masks go in again while the CP is still halted. */
++	bc250_gfx_cu_unlock(adev);
++
+ 	WREG32_SOC15(GC, 0, mmCP_ME_CNTL, me_cntl_saved & ~me_halt);
+ 	return 0;
+ }
+diff --git a/driver/shim/include/amdgpu.h b/driver/shim/include/amdgpu.h
+index 350bcedf..29c9640f 100644
+--- a/driver/shim/include/amdgpu.h
++++ b/driver/shim/include/amdgpu.h
+@@ -771,6 +771,11 @@ struct amdgpu_gfx {
+ 	void			(*cu_mode_rlc_hook)(struct amdgpu_device *adev, void *ctx,
+ 						    void (*select)(struct amdgpu_device *adev, u32 se, u32 sh,
+ 								   u32 instance));
++	/* bc250-windows-driver: the board's own CU masks (bc250_cu_unlock_apply()), called by
++	 * bc250_gfx_cu_unlock() with cu_mode_ctx. NULL in replays. */
++	void			(*cu_unlock_hook)(struct amdgpu_device *adev, void *ctx,
++						  void (*select)(struct amdgpu_device *adev, u32 se, u32 sh,
++								 u32 instance));
+ };
+ 
+ /* [amdgpu] amdgpu_sdma.h: struct amdgpu_sdma_instance and struct amdgpu_sdma, cut down to the ring
+diff --git a/driver/shim/include/bc250_cu_mode.h b/driver/shim/include/bc250_cu_mode.h
+index ca1e1387..423fa992 100644
+--- a/driver/shim/include/bc250_cu_mode.h
++++ b/driver/shim/include/bc250_cu_mode.h
+@@ -188,4 +188,32 @@ void bc250_cu_mode_apply(struct amdgpu_device *adev, void *ctx, bc250_cu_select_
+  * read back). Nothing is written otherwise. */
+ void bc250_cu_mode_after_rlc(struct amdgpu_device *adev, void *ctx, bc250_cu_select_fn select);
+ 
++/* ---- bc250-windows-driver: the CU unlock with a board's own masks --------------------------------
++ *
++ * The register writes of bc250-cu-unlock.sh (bc250-bazzite, apps/compute), in its order. That script
++ * runs on Linux after the GPU driver has started and before the desktop; this runs at the end of the
++ * last bring-up stage, after the ring tests and before anything is submitted. It is separate from the
++ * CU mode above, which stays at 24 and whose record of this boot's stock is the way back. */
++struct bc250_cu_unlock {
++	/* in */
++	int		armed;			/* this start has masks; cleared when they do not hold */
++	unsigned int	mask[BC250_CU_SA_MAX];	/* WGPs of SE0.SH0, SE0.SH1, SE1.SH0, SE1.SH1 */
++	/* out, of the last run */
++	int		held;			/* every SA read back its mask */
++	unsigned int	reason;			/* enum bc250_cu_reason */
++	unsigned int	cus;			/* CUs the SPI dispatches to, two per WGP */
++	unsigned int	read_spi[BC250_CU_SA_MAX];	/* what the masks read back as, before any way back */
++	unsigned int	aon_before, aon_after;	/* RLC_PG_ALWAYS_ON_WGP_MASK */
++};
++
++/* The setting: one byte per SA, SE0.SH0 in the lowest. Every SA needs 3, 4 or 5 of its 5 WGPs, the
++ * script's rule. Returns 0, with the masks untouched, for anything else. */
++int bc250_cu_unlock_masks(unsigned int packed, unsigned int *mask);
++
++/* Writes the masks, reads the SPI mask of every SA back, and puts this boot's stock back on a
++ * mismatch. `hw` is the CU mode's run of the same bring-up: its stock, and the registers it
++ * publishes. Returns nonzero when it ran. Nothing is written unless the CU mode left stock applied. */
++int bc250_cu_unlock_apply(struct amdgpu_device *adev, struct bc250_cu_mode_hw *hw,
++			  struct bc250_cu_unlock *u, bc250_cu_select_fn select);
++
+ #endif
+diff --git a/driver/shim/include/bc250_gfx.h b/driver/shim/include/bc250_gfx.h
+index fe97dff5..99f63ab8 100644
+--- a/driver/shim/include/bc250_gfx.h
++++ b/driver/shim/include/bc250_gfx.h
+@@ -471,6 +471,10 @@ struct bc250_qreset_result {
+ 
+ u32 bc250_gfx_vmid_reset_value(const struct amdgpu_ring *ring, u32 vmid);
+ int bc250_gfx_soft_reset_gfx_only(struct amdgpu_ring *ring, struct bc250_qreset_result *res);
++
++/* bc250-windows-driver: writes the board's own CU masks, when the miniport installed the hook. For the
++ * end of the last bring-up stage; the GFX-only soft reset calls it by itself. */
++void bc250_gfx_cu_unlock(struct amdgpu_device *adev);
+ int bc250_gfx_reset_kcq(struct amdgpu_ring *ring, struct bc250_qreset_result *res);
+ int bc250_gfx_reset_kgq(struct amdgpu_ring *ring, u32 vmid, struct bc250_qreset_result *res);
+ 
+diff --git a/driver/shim/test/cu_mode_test.c b/driver/shim/test/cu_mode_test.c
+index 64666f23..5e39cca3 100644
+--- a/driver/shim/test/cu_mode_test.c
++++ b/driver/shim/test/cu_mode_test.c
+@@ -59,6 +59,8 @@ static struct {
+ 	unsigned int drop_after;	/* CC/SPI writes after this many are dropped, 0 = never */
+ 	unsigned int banked_writes;	/* CC/SPI writes that reached the model */
+ 	unsigned int refused;		/* accesses outside the Gfx allow table */
++	int allow_aon;			/* bc250-windows-driver: the CU unlock writes the RLC's mask, the CU mode never */
++	unsigned int log_reg[64], log_val[64], log_grbm[64], logged;	/* writes other than GRBM_GFX_INDEX */
+ } m;
+ 
+ static void model_reset(unsigned int cc, unsigned int spi)
+@@ -132,6 +134,15 @@ void bc250_shim_wreg(struct amdgpu_device *adev, unsigned int dword_index, unsig
+ 		m.grbm = value;
+ 		return;
+ 	}
++	if (m.logged < 64u) {
++		m.log_reg[m.logged] = dword_index;
++		m.log_val[m.logged] = value;
++		m.log_grbm[m.logged++] = m.grbm;
++	}
++	if (dword_index == g_idx_aon && m.allow_aon) {
++		m.aon = value;
++		return;
++	}
+ 	if (dword_index != g_idx_cc && dword_index != g_idx_spi) {
+ 		fprintf(stderr, "write of register 0x%05X, which the CU mode must never write\n", dword_index * 4u);
+ 		g_failures++;
+@@ -825,6 +836,113 @@ static void test_apply_oberon_36_to_40_and_restore(void)
+ 	}
+ }
+ 
++/* ---- bc250-windows-driver: the CU unlock with a board's own masks ------------------------------- */
++
++#define BOARD_MASKS	0x1F0F1F1Fu	/* 0x1f,0x1f,0x0f,0x1f: SE1.SH0 WGP4 stays off, 38 CUs */
++
++static void test_unlock_masks(void)
++{
++	unsigned int mask[SA] = { 9, 9, 9, 9 };
++
++	CHECK(!bc250_cu_unlock_masks(0, mask));			/* absent */
++	CHECK(!bc250_cu_unlock_masks(0x1F031F1Fu, mask));	/* 2 WGPs on one row */
++	CHECK(!bc250_cu_unlock_masks(0x1F2F1F1Fu, mask));	/* a WGP that does not exist */
++	CHECK(!bc250_cu_unlock_masks(0x001F1F1Fu, mask));	/* a row without any */
++	CHECK(mask[0] == 9 && mask[3] == 9);
++	CHECK(bc250_cu_unlock_masks(0x07070707u, mask));
++	CHECK(bc250_cu_unlock_masks(BOARD_MASKS, mask));
++	CHECK(mask[0] == 0x1F && mask[1] == 0x1F && mask[2] == 0x0F && mask[3] == 0x1F);
++}
++
++/* The CU mode at 24, as on every start, then the unlock. */
++static int unlock(struct bc250_cu_mode_hw *hw, struct bc250_cu_unlock *u, unsigned int packed)
++{
++	const unsigned int cc[SA] = { STOCK_CC, STOCK_CC, STOCK_CC, STOCK_CC };
++	const unsigned int spi[SA] = { STOCK_SPI, STOCK_SPI, STOCK_SPI, STOCK_SPI };
++
++	run(hw, 24, 0, cc, spi);
++	memset(u, 0, sizeof(*u));
++	u->armed = packed != 0 && bc250_cu_unlock_masks(packed, u->mask);
++	m.allow_aon = 1;
++	m.logged = 0;
++	return bc250_cu_unlock_apply(g_adev, hw, u, select_se_sh);
++}
++
++static void test_unlock_apply(void)
++{
++	static const unsigned int want[SA] = { 0x1F, 0x1F, 0x0F, 0x1F };
++	struct bc250_cu_mode_hw hw;
++	struct bc250_cu_unlock u;
++	struct bc250_cu_info info;
++	unsigned int k;
++
++	/* No setting: nothing is written, 24 CUs. */
++	model_reset(STOCK_CC, STOCK_SPI);
++	CHECK(!unlock(&hw, &u, 0));
++	CHECK_EQ(m.logged, 0);
++	check_registers(STOCK_CC, STOCK_SPI);
++
++	/* The board's masks: the script's writes, in its order. */
++	model_reset(STOCK_CC, STOCK_SPI);
++	m.aon = 0x7;
++	CHECK(unlock(&hw, &u, BOARD_MASKS));
++	CHECK(u.held && u.armed); CHECK_EQ(u.reason, BC250_CU_REASON_NONE); CHECK_EQ(u.cus, 38);
++	CHECK_EQ(m.logged, 10);
++	CHECK(m.log_reg[0] == g_idx_cc && m.log_val[0] == 0 && m.log_grbm[0] == broadcast_index());
++	for (k = 0; k < SA; k++) {
++		CHECK(m.log_reg[1 + 2 * k] == g_idx_cc && m.log_val[1 + 2 * k] == 0);
++		CHECK(m.log_reg[2 + 2 * k] == g_idx_spi && m.log_val[2 + 2 * k] == want[k]);
++		CHECK_EQ(m.cc[k], 0); CHECK_EQ(m.spi[k], want[k]);
++	}
++	CHECK(m.log_reg[9] == g_idx_aon && m.log_val[9] == 0x1F && m.log_grbm[9] == broadcast_index());
++	CHECK_EQ(u.aon_before, 0x7); CHECK_EQ(u.aon_after, 0x1F);
++	CHECK_EQ(m.refused, 0);
++	check_broadcast_left();
++	/* What the caps report: the 38 CUs that get work, WGP 4 of SE1.SH0 not among them. */
++	bc250_cu_info_from_wgps(hw.active_wgps, hw.se_count, hw.sh_per_se, hw.max_cu_per_sh, &info);
++	CHECK_EQ(info.active, 38); CHECK_EQ(info.bitmap[1][0], 0xFF); CHECK_EQ(info.bitmap[1][1], 0x3FF);
++
++	/* A resume: the stage runs again, the CU mode puts stock back first, then the masks go in again. */
++	hw.have_stock = 1; hw.mode = 24;
++	m.allow_aon = 0;
++	bc250_cu_mode_apply(g_adev, &hw, select_se_sh);
++	check_registers(STOCK_CC, STOCK_SPI);
++	m.allow_aon = 1;
++	CHECK(bc250_cu_unlock_apply(g_adev, &hw, &u, select_se_sh));
++	CHECK(u.held); CHECK_EQ(u.cus, 38);
++
++	/* One array ignores its mask: stock on all four, the RLC's mask as it was, and no second try. */
++	model_reset(STOCK_CC, STOCK_SPI);
++	m.aon = 0x7;
++	m.stuck_spi_sa = 4;
++	CHECK(unlock(&hw, &u, BOARD_MASKS));
++	CHECK(!u.held && !u.armed); CHECK_EQ(u.reason, BC250_CU_REASON_READBACK);
++	CHECK_EQ(u.read_spi[3], STOCK_SPI); CHECK_EQ(u.read_spi[0], 0x1F);
++	CHECK_EQ(u.cus, 24); CHECK_EQ(hw.applied, 24); CHECK_EQ(m.aon, 0x7);
++	check_registers(STOCK_CC, STOCK_SPI);
++	check_broadcast_left();
++	CHECK(!bc250_cu_unlock_apply(g_adev, &hw, &u, select_se_sh));
++
++	/* Every write after the fifth is lost, the way back too: reported, and the caps count the larger view. */
++	model_reset(STOCK_CC, STOCK_SPI);
++	m.drop_after = 5;
++	CHECK(unlock(&hw, &u, BOARD_MASKS));
++	CHECK_EQ(u.reason, BC250_CU_REASON_RESTORE_FAILED); CHECK_EQ(hw.applied, 0);
++	bc250_cu_info_from_wgps(hw.active_wgps, hw.se_count, hw.sh_per_se, hw.max_cu_per_sh, &info);
++	CHECK_EQ(info.active, 40);
++
++	/* Next to an applied CuMode 40, or without a CU mode run, nothing is written. */
++	model_reset(STOCK_CC, STOCK_SPI);
++	run(&hw, 40, 0, NULL, NULL);
++	memset(&u, 0, sizeof(u));
++	u.armed = bc250_cu_unlock_masks(BOARD_MASKS, u.mask);
++	m.logged = 0;
++	CHECK(!bc250_cu_unlock_apply(g_adev, &hw, &u, select_se_sh)); CHECK_EQ(m.logged, 0);
++	memset(&hw, 0, sizeof(hw));
++	u.armed = 1;
++	CHECK(!bc250_cu_unlock_apply(g_adev, &hw, &u, select_se_sh)); CHECK_EQ(m.logged, 0);
++}
++
+ int main(void)
+ {
+ 	g_adev = (struct amdgpu_device *)calloc(1, sizeof(*g_adev));
+@@ -860,6 +978,8 @@ int main(void)
+ 	test_info();
+ 	test_apply();
+ 	test_apply_oberon_36_to_40_and_restore();
++	test_unlock_masks();
++	test_unlock_apply();
+ 	free(g_adev);
+ 	if (g_failures == 0) {
+ 		printf("cu_mode_test: all %d checks passed\n", g_checks);

@@ -159,7 +159,6 @@ class BuildIndicator(Pill):
             self.announce(finished)
         self.release_window.release_page.show_state()   # the release's steps, from the same runs
         self.release_window.release_page.check_release()    # and whether a draft waits
-        self.release_window.release_page.check_times()  # and how long it takes
         latest = rp.latest_push(self.runs)
         ticker = self.release_window.ticker
         if self.awaiting_head():

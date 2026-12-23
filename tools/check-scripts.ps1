@@ -9,7 +9,7 @@
 # Exit code 0 when nothing is wrong, 1 otherwise.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$onBoard = @('install.ps1', 'tools\board\restart-log.ps1', 'tools\board\refresh-test.ps1', 'tools\board\footprint.ps1')
+$onBoard = @('install.ps1', 'tools\board\restart-log.ps1', 'tools\board\refresh-test.ps1', 'tools\board\footprint.ps1', 'tools\board\cu-unlock.ps1')
 $bad = 0
 $scripts = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\(\.git|\.venv[^\\]*|site)\\' })
 foreach ($s in $scripts) {

@@ -18,7 +18,7 @@
 name = "amdgpu-wddm"
 address = "https://github.com/D-Ogi/amdgpu-wddm/releases/tag/{pin}"
 use = "Upstream's source and release zip, which the build downloads"
-pin = "v0.7.216.117-tester.39v5"
+pin = "v0.7.216.122-tester.39v10"
 files = ["build.ps1"]
 pattern = "^\\$Tag = '([^']+)'"
 newer = "releases:D-Ogi/amdgpu-wddm"

@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SPDX = "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0"     # upstream's license
 GPL = "SPDX-License-Identifier: GPL-3.0-or-later"                  # our own files
 # The driver's build and the files its bundle carries: under upstream's license. The patches are too.
-POLYFORM = ("build.ps1", "build.cmd", "install.ps1", "install.cmd", "tools/board/footprint.ps1",
+POLYFORM = ("build.ps1", "build.cmd", "install.ps1", "install.cmd", "tools/board/cu-unlock.ps1",
+            "tools/board/footprint.ps1",
             "tools/board/refresh-test.ps1", "tools/board/restart-log.ps1")
 NOTICES = (
     "Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 "

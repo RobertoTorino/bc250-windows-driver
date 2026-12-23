@@ -54,6 +54,7 @@ nav:
   - Home: index.md
   - Build: build.md
   - Install: install.md
+  - Game tests: game-tests.md
   - Board tests: board-tests.md
   - Development:
       - Development: development.md

@@ -64,6 +64,23 @@ def test_commit_writes_the_next_build_when_the_tag_is_taken(window, checkout, mo
     assert ran == [plan.commit_command()] and window.release_page.chain
 
 
+def test_only_a_confirmed_commit_deletes_the_logs(window, checkout, monkeypatch, tmp_path):
+    logs = tmp_path / "commands"
+    logs.mkdir()
+    old = logs / "commands-2026-12-14.log"
+    old.write_text("the run before", encoding="utf-8")
+    window.commands.log_dir = logs
+    monkeypatch.setattr(window, "run_git", lambda command: None)
+    (checkout / "new.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(window, "confirm_git", lambda title, what, command: False)
+    window.release_page.commit()
+    window.release_page.pull()
+    assert old.exists()
+    yes(monkeypatch, window)
+    window.release_page.commit()
+    assert not old.exists()
+
+
 def test_push_follows_a_commit_by_itself(window, checkout, monkeypatch):
     ran = []
     monkeypatch.setattr(window, "run_git", ran.append)
@@ -103,6 +120,27 @@ def test_start_makes_the_draft_after_its_question(window, monkeypatch):
     monkeypatch.setattr(window, "run_git", ran.append)
     window.release_page.start()
     assert ran == [plan.draft_command()]
+
+
+def test_githubs_runs_are_read_and_start_release_follows_ci(window, qapp, checkout, monkeypatch):
+    """GitHub's answer goes through the build pill as in a release: CI runs, CI passes, and Start release follows."""
+    ran = []
+    monkeypatch.setattr(window, "run_git", ran.append)
+    monkeypatch.setattr(window.build, "source", lambda *_args: None)
+    monkeypatch.setattr(window.build, "check", lambda: None)
+    head = git(checkout, "rev-parse", "HEAD").strip()
+
+    def answer(status, conclusion):
+        window.build.checked(([plan.BuildRun("CI", "main", status, conclusion, "https://github.com/o/r/actions/runs/1",
+                                             head, "see changelog", file="ci.yml")], "etag"))
+        qapp.processEvents()
+
+    answer("in_progress", "")
+    assert window.release_page.states["ci"] == "now" and ran == []
+    assert window.build.timer.isActive()                # it looks at GitHub again
+    answer("completed", "success")
+    assert ran == [plan.draft_command()]
+    assert window.build.timer.isActive()
 
 
 def test_open_release_waits_for_a_release(window):

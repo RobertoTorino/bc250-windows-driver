@@ -1,0 +1,362 @@
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.122-tester.39v10.
+They read an extension block of the monitor's EDID again when the read fails or its checksum is wrong, up to three
+reads in all, over DisplayPort AUX and over the HDMI adapter's DDC. The driver's log says when that happened.
+
+Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0).
+Required Notice: Unofficial community project, not affiliated with or endorsed by AMD, ASRock or Microsoft. Genuine releases are published only by D-Ogi, as source code with signed checksums (see SECURITY.md). Tester pre-releases are binary zips published by D-Ogi on the GitHub releases page of D-Ogi/amdgpu-wddm, with their SHA256 in the release notes and in manifest.json. A binary obtained anywhere else does not come from this project.
+
+diff --git a/driver/kmd/connector.c b/driver/kmd/connector.c
+index eab6b8ea..b693f951 100644
+--- a/driver/kmd/connector.c
++++ b/driver/kmd/connector.c
+@@ -768,6 +768,9 @@ static void ConnectorWorker(PDEVICE_OBJECT Object, PVOID Context)
+                 next->Sink.TargetCount, (ULONG)status, (ULONG)next->Sink.CleanupStatus);
+             GuardLog("connector: discovery generation %lu try %lu aux %08lX ddc %08lX", generation, tries,
+                 (ULONG)next->Sink.AuxStatus, (ULONG)next->Sink.DdcStatus);
++            if (next->Sink.EdidRetries)
++                GuardLog("connector: discovery generation %lu EDID extension read again %lu times", generation,
++                    next->Sink.EdidRetries);
+             if (NT_SUCCESS(status) || tries >= CONNECTOR_DISCOVERY_TRIES ||
+                 !ConnectorDiscoveryRetryable(status, next->Sink.CleanupStatus)) break;
+             // Wait without the mutex, so a VidPN commit or a power transition is not held up, then start again
+diff --git a/driver/kmd/dpaux.c b/driver/kmd/dpaux.c
+index 44592c2c..e5ebd2db 100644
+--- a/driver/kmd/dpaux.c
++++ b/driver/kmd/dpaux.c
+@@ -76,6 +76,7 @@ static long OpenAux(BC250_AUX_SESSION* Session, BC250_DISP_IO* Io, int Enable)
+     Session->Transactions = Session->Attempts = Session->Defers = Session->Timeouts = 0;
+     Session->Invalid = Session->Nacks = Session->Busy = 0;
+     Session->LastStatus = Session->LastReply = Session->LastResult = 0;
++    Session->EdidRetries = 0;
+     TRY(Bc250DispRead(Io, R_CONTROL, &Session->AuxControl));
+     TRY(Bc250DispRead(Io, R_DDC_MASK, &Session->DdcMaskBefore));
+     TRY(Bc250DispRead(Io, R_AUX_CTRL5, &Session->AuxCtrl5Before));
+@@ -365,6 +366,27 @@ static long ReadBlock(BC250_AUX_SESSION* Session, unsigned long Block, unsigned
+     return s;
+ }
+ 
++// bc250-windows-driver: one extension block, read again when the sink refused it or its checksum is wrong. Without
++// it Windows gets the base block alone, and knows the same monitor under a second name with its own settings. A
++// block that was read whole stays an answer, whatever a later read says: edid.c judges its checksum, as before.
++static long ReadExtension(BC250_AUX_SESSION* Session, unsigned long Block, unsigned char* Out)
++{
++    unsigned long reads;
++    int whole = 0;
++    long s;
++
++    for (reads = 1; ; reads++) {
++        s = ReadBlock(Session, Block, Out);
++        if (s >= 0) {
++            whole = 1;
++            if (Bc250EdidChecksumValid(Out)) break;
++        } else if (s != BC250_DISP_STATUS_DEVICE) break;     // the budget, or another owner: no use to go on
++        if (reads >= BC250_EDID_EXTENSION_READS || Bc250DispStall(Session->Io, BC250_EDID_RETRY_US) < 0) break;
++        Session->EdidRetries++;
++    }
++    return whole ? BC250_DISP_STATUS_SUCCESS : s;
++}
++
+ long Bc250AuxReadEdid(BC250_AUX_SESSION* Session, unsigned char* Buffer, unsigned long Capacity, unsigned long* Length)
+ {
+     unsigned long blocks, b;
+@@ -376,7 +398,7 @@ long Bc250AuxReadEdid(BC250_AUX_SESSION* Session, unsigned char* Buffer, unsigne
+     blocks = 1ul + Buffer[126];
+     if (blocks > Capacity / BC250_EDID_BLOCK) blocks = Capacity / BC250_EDID_BLOCK;
+     for (b = 1; b < blocks; b++) {
+-        TRY(ReadBlock(Session, b, Buffer + b * BC250_EDID_BLOCK));
++        TRY(ReadExtension(Session, b, Buffer + b * BC250_EDID_BLOCK));
+         *Length += BC250_EDID_BLOCK;
+     }
+     return BC250_DISP_STATUS_SUCCESS;
+diff --git a/driver/kmd/dpaux.h b/driver/kmd/dpaux.h
+index 559e8736..45b4d61e 100644
+--- a/driver/kmd/dpaux.h
++++ b/driver/kmd/dpaux.h
+@@ -36,6 +36,9 @@
+ #define BC250_AUX_INVALID_RETRIES 2ul
+ #define BC250_AUX_EDID_ADDRESS 0x50ul           // the EDID's I2C address
+ #define BC250_AUX_SEGMENT_ADDRESS 0x30ul        // the E-DDC segment pointer
++// bc250-windows-driver: an extension block that fails or has a bad checksum is read again, up to this many reads.
++#define BC250_EDID_EXTENSION_READS 3ul
++#define BC250_EDID_RETRY_US 2000ul              // the stall before such a read
+ 
+ // The engine's verdict for one attempt (Linux enum aux_return_code_type, reduced).
+ enum bc250_aux_result {
+@@ -57,6 +60,7 @@ typedef struct _BC250_AUX_SESSION {
+     unsigned long DdcMaskBefore, AuxCtrl5Before, AuxControl;    // the pad and engine state found at open
+     unsigned long Transactions, Attempts, Defers, Timeouts, Invalid, Nacks, Busy;
+     unsigned long LastStatus, LastReply, LastResult;
++    unsigned long EdidRetries;              // bc250-windows-driver: extra reads of an EDID extension block
+ } BC250_AUX_SESSION;
+ 
+ // Configure the pad for AUX (hw_ddc.c set_config) and note what was there. Fails with BC250_DISP_STATUS_MISMATCH
+@@ -82,7 +86,8 @@ long Bc250AuxDpcdSetIgnoreMsaTiming(BC250_AUX_SESSION* Session, int Enable);
+ // The monitor's EDID: block 0, then as many extensions as block 0 announces and Capacity holds, each block read as
+ // amdgpu reads it (segment pointer for blocks 2 and up, the offset write, 16-byte I2C reads, the stop). *Length is
+ // the number of bytes read, also after a failure (the blocks before the one that failed are whole). The checksums
+-// are not judged here (edid.c does that).
++// are not judged here (edid.c does that). bc250-windows-driver: except that an extension whose read failed or whose
++// checksum is wrong is read again, up to BC250_EDID_EXTENSION_READS times in all.
+ long Bc250AuxReadEdid(BC250_AUX_SESSION* Session, unsigned char* Buffer, unsigned long Capacity, unsigned long* Length);
+ 
+ const char* Bc250AuxResultText(unsigned long Result);
+diff --git a/driver/kmd/modeset.c b/driver/kmd/modeset.c
+index 1c6a2031..eb7f5bc5 100644
+--- a/driver/kmd/modeset.c
++++ b/driver/kmd/modeset.c
+@@ -359,6 +359,7 @@ static void ReadMonitor(_Inout_ BC250_DEVICE* Device)
+              aux.Transactions, aux.Attempts, aux.Defers, aux.Timeouts, aux.Invalid, aux.Nacks, aux.Busy);
+     GuardLog("display modes: AUX %lu us stalled, EDID %lu bytes, status 0x%08X close 0x%08X",
+              io.StalledUs, length, (ULONG)status, (ULONG)close);
++    if (aux.EdidRetries) GuardLog("display modes: EDID extension read again %lu times", aux.EdidRetries);
+     if (m->DpcdValid)
+         GuardLog("display modes: DPCD rev 0x%02X max link rate 0x%02X max lanes %u (0x%02X) downspread 0x%02X",
+                  m->Dpcd[0], m->Dpcd[1], (UINT)(m->Dpcd[2] & 0x1Fu), m->Dpcd[2], m->Dpcd[3]);
+@@ -390,6 +391,7 @@ static void ReadTmdsMonitor(_Inout_ BC250_DEVICE* Device)
+     m->EdidLength = length;
+     GuardLog("display modes: DDC EDID %lu bytes status 0x%08lX cleanup 0x%08lX, %lu transfers %lu us",
+         length, (ULONG)status, (ULONG)ddc.cleanup_failure, ddc.transactions, io.StalledUs);
++    if (ddc.edid_retries) GuardLog("display modes: EDID extension read again %lu times", ddc.edid_retries);
+     GuardLog("display modes: adapter type %lu max TMDS %lu kHz query 0x%08lX (type 0 = not identified)",
+         m->Adapter.type, m->Adapter.max_tmds_khz, (ULONG)m->Adapter.status);
+ }
+diff --git a/driver/kmd/test/ddc_test.c b/driver/kmd/test/ddc_test.c
+index 49001711..97abf692 100644
+--- a/driver/kmd/test/ddc_test.c
++++ b/driver/kmd/test/ddc_test.c
+@@ -15,6 +15,7 @@ typedef struct model {
+     unsigned char fifo[512], edid[512], adapter[32];
+     unsigned long index, position, calls, fail_at, writes, aux_writes, gos;
+     int hang, nack;
++    unsigned long damaged, refused;     // bc250-windows-driver: the next reads of EDID block 1 that go wrong
+ } MODEL;
+ static MODEL model;
+ static long rd(void *context, unsigned long offset, unsigned long *value)
+@@ -45,6 +46,7 @@ static long wr(void *context, unsigned long offset, unsigned long value)
+         if (value & DC_I2C_CONTROL__DC_I2C_SW_STATUS_RESET_MASK) m->reg[R(DC_I2C_SW_STATUS)/4] = 0;
+         if ((value & DC_I2C_CONTROL__DC_I2C_GO_MASK) && !(old & DC_I2C_CONTROL__DC_I2C_GO_MASK)) {
+             unsigned long n, pos = 0, seg = 0, off = 0, start;
++            int refuse = 0;
+             unsigned long count = Bc250DispGet(value, DC_I2C_CONTROL__DC_I2C_TRANSACTION_COUNT_MASK) + 1;
+             static const unsigned long tx[] = {R(DC_I2C_TRANSACTION0), R(DC_I2C_TRANSACTION1), R(DC_I2C_TRANSACTION2)};
+             m->gos++;
+@@ -58,9 +60,13 @@ static long wr(void *context, unsigned long offset, unsigned long value)
+                 } else {
+                     start = pos;
+                     memcpy(m->fifo + start, (addr >> 1) == 0x40 ? m->adapter : m->edid + seg * 256 + off, len);
++                    if ((addr >> 1) == 0x50 && seg == 0 && off == 128) {
++                        if (m->damaged) { m->damaged--; m->fifo[start + 9] ^= 0x10; }
++                        if (m->refused) { m->refused--; refuse = 1; }
++                    }
+                 }
+             }
+-            m->reg[R(DC_I2C_SW_STATUS)/4] = m->hang ? 1 : (m->nack ? DC_I2C_SW_STATUS__DC_I2C_SW_STOPPED_ON_NACK_MASK
++            m->reg[R(DC_I2C_SW_STATUS)/4] = m->hang ? 1 : (m->nack || refuse ? DC_I2C_SW_STATUS__DC_I2C_SW_STOPPED_ON_NACK_MASK
+                 : DC_I2C_SW_STATUS__DC_I2C_SW_DONE_MASK);
+             value &= ~DC_I2C_CONTROL__DC_I2C_GO_MASK;
+         }
+@@ -116,6 +122,20 @@ int main(void)
+     CHECK(adapter.type == BC250_ADAPTER_TYPE2_HDMI && adapter.max_tmds_khz == 302500);
+     count = model.calls;
+     CHECK(bc250_ddc_close(&session) == 0); check_restored();
++    // bc250-windows-driver: a damaged or refused extension is read again, three reads in all; a block that stays
++    // damaged is still handed over for the parser to drop, and one that stays refused is the monitor's refusal.
++    for (i = 1; i <= 3; i++) {
++        reset(&io); model.damaged = i;
++        CHECK(bc250_ddc_open(&session, &io) == 0);
++        CHECK(bc250_ddc_read_edid(&session, bytes, sizeof(bytes), &length) == 0 && length == 512);
++        CHECK(session.edid_retries == (i < 3 ? i : 2) && (memcmp(bytes, model.edid, 512) == 0) == (i < 3));
++        CHECK(bc250_ddc_close(&session) == 0); check_restored();
++        reset(&io); model.refused = i;
++        CHECK(bc250_ddc_open(&session, &io) == 0);
++        CHECK((bc250_ddc_read_edid(&session, bytes, sizeof(bytes), &length) == 0) == (i < 3));
++        CHECK(length == (i < 3 ? 512ul : 128ul) && session.edid_retries == (i < 3 ? i : 2));
++        CHECK(bc250_ddc_close(&session) == 0); check_restored();
++    }
+     // Every I/O failure before cleanup: no unchecked MMIO; best-effort teardown
+     // preserves the first failure and releases the shared controller/pads.
+     for (i = 1; i <= count; i++) {
+diff --git a/driver/kmd/test/dpaux_test.c b/driver/kmd/test/dpaux_test.c
+index 7a8fce84..95ed7dae 100644
+--- a/driver/kmd/test/dpaux_test.c
++++ b/driver/kmd/test/dpaux_test.c
+@@ -51,6 +51,8 @@ typedef struct {
+     unsigned long readsBeforeRelease;   // transactions started while the engine was not granted
+     unsigned long writeFail;            // fail the write to this offset (0 = none)
+     int resetNeverDone;
++    // bc250-windows-driver: the next reads of block 1 that come back damaged, and the next that are refused
++    unsigned long damagedExtensions, refusedExtensions;
+ } MODEL;
+ 
+ static MODEL g_m;
+@@ -108,13 +110,20 @@ static void Execute(void)
+     g_m.rxLen = 1;
+     if (isI2c) {
+         if (addr == BC250_AUX_SEGMENT_ADDRESS && isWrite && len == 1) { g_m.segment = g_m.tx[4]; g_m.segmentWrites++; }
+-        else if (addr == BC250_AUX_EDID_ADDRESS && isWrite && len == 1) g_m.i2cOffset = g_m.tx[4];
++        else if (addr == BC250_AUX_EDID_ADDRESS && isWrite && len == 1) {
++            g_m.i2cOffset = g_m.tx[4];
++            if (g_m.segment == 0 && g_m.i2cOffset == 128 && g_m.refusedExtensions) {
++                g_m.refusedExtensions--;
++                g_m.rx[0] = BC250_AUX_REPLY_I2C_NACK << 4;
++            }
++        }
+         else if (addr == BC250_AUX_EDID_ADDRESS && !isWrite) {
+             n = len;
+             if (g_m.shortReply && n > g_m.shortReply) n = g_m.shortReply;
+             for (i = 0; i < n; i++) {
+                 unsigned long at = g_m.segment * 256ul + g_m.i2cOffset;
+                 g_m.rx[1 + i] = at < g_m.edidLen ? g_m.edid[at] : 0xFF;
++                if (at == 200 && g_m.damagedExtensions) { g_m.damagedExtensions--; g_m.rx[1 + i] ^= 0x10; }
+                 g_m.i2cOffset = (g_m.i2cOffset + 1ul) & 0xFFul;
+             }
+             g_m.rxLen += n;
+@@ -287,6 +296,49 @@ static void TestEdidRead(unsigned long ShortReply)
+     CHECK(Bc250AuxClose(&s) == 0);
+ }
+ 
++static void FixChecksum(unsigned char* Block)
++{
++    unsigned long i, sum = 0;
++    for (i = 0; i < 127; i++) sum += Block[i];
++    Block[127] = (unsigned char)(0u - sum);
++}
++
++// bc250-windows-driver: an extension that is refused or damaged is read again, up to three reads in all.
++static void TestExtensionRetry(void)
++{
++    BC250_DISP_IO io;
++    BC250_AUX_SESSION s;
++    static unsigned char buf[BC250_EDID_MAX_BYTES];
++    static BC250_EDID_INFO info;
++    unsigned long len, bad;
++
++    for (bad = 1; bad <= 2; bad++) {
++        ModelReset(); g_m.damagedExtensions = bad; IoInit(&io, 200000); len = 0;
++        CHECK(Bc250AuxOpen(&s, &io) == 0);
++        CHECK(Bc250AuxReadEdid(&s, buf, sizeof(buf), &len) == 0 && len == 256 && s.EdidRetries == bad);
++        CHECK(memcmp(buf, g_LabEdid, 256) == 0);
++        ModelReset(); g_m.refusedExtensions = bad; IoInit(&io, 200000); len = 0;
++        CHECK(Bc250AuxOpen(&s, &io) == 0);
++        CHECK(Bc250AuxReadEdid(&s, buf, sizeof(buf), &len) == 0 && len == 256 && s.EdidRetries == bad);
++        CHECK(memcmp(buf, g_LabEdid, 256) == 0);
++    }
++    // Always damaged: three reads, then the block as it came, which the parser drops, as before.
++    ModelReset(); g_m.damagedExtensions = 99; IoInit(&io, 200000); len = 0;
++    CHECK(Bc250AuxOpen(&s, &io) == 0);
++    CHECK(Bc250AuxReadEdid(&s, buf, sizeof(buf), &len) == 0 && len == 256);
++    CHECK(s.EdidRetries == 2 && g_m.damagedExtensions == 96);
++    CHECK(Bc250EdidParse(buf, len, &info) == BC250_EDID_EXTENSION_DROPPED);
++    // Always refused: three tries, then the refusal, with the base block whole.
++    ModelReset(); g_m.refusedExtensions = 99; IoInit(&io, 200000); len = 0;
++    CHECK(Bc250AuxOpen(&s, &io) == 0);
++    CHECK(Bc250AuxReadEdid(&s, buf, sizeof(buf), &len) == BC250_DISP_STATUS_DEVICE && len == 128);
++    CHECK(s.EdidRetries == 2 && g_m.refusedExtensions == 96);
++    // Damaged once, then no time left for another read: the first answer stands.
++    ModelReset(); g_m.damagedExtensions = 99; IoInit(&io, 21000); len = 0;
++    CHECK(Bc250AuxOpen(&s, &io) == 0);
++    CHECK(Bc250AuxReadEdid(&s, buf, sizeof(buf), &len) == 0 && len == 256 && io.StalledUs <= 21000);
++}
++
+ static void TestEdidSegments(void)
+ {
+     BC250_DISP_IO io;
+@@ -299,6 +351,8 @@ static void TestEdidSegments(void)
+     memcpy(g_m.edid, g_LabEdid, 256);
+     g_m.edid[126] = 3;
+     for (i = 256; i < 512; i++) g_m.edid[i] = (unsigned char)(i * 7u);
++    FixChecksum(g_m.edid + 256);        // bc250-windows-driver: a wrong checksum would be read again
++    FixChecksum(g_m.edid + 384);
+     g_m.edidLen = 512;
+     IoInit(&io, 400000);
+     CHECK(Bc250AuxOpen(&s, &io) == 0);
+@@ -490,6 +544,7 @@ int main(void)
+     TestOpenClose();
+     TestEdidRead(0);
+     TestEdidRead(5);                                    // the sink answers 5 bytes at a time
++    TestExtensionRetry();
+     TestEdidSegments();
+     TestDpcd();
+     TestRetries();
+diff --git a/driver/shim/bc250_ddc.c b/driver/shim/bc250_ddc.c
+index b11c1169..d09ba1eb 100644
+--- a/driver/shim/bc250_ddc.c
++++ b/driver/shim/bc250_ddc.c
+@@ -319,6 +319,29 @@ static long transfer(BC250_DDC_SESSION *s, unsigned char address, unsigned char
+     return d.error;
+ }
+ 
++// bc250-windows-driver: one EDID block. An extension that the monitor refused, that timed out or whose checksum is
++// wrong is read again, as over AUX (kmd/dpaux.c ReadExtension). The base block is read once.
++#define EDID_EXTENSION_READS 3ul
++#define EDID_RETRY_US 2000ul
++static long edid_block(BC250_DDC_SESSION *s, unsigned long block, unsigned char *out)
++{
++    unsigned long reads;
++    int whole = 0;
++    long status;
++    for (reads = 1; ; reads++) {
++        status = transfer(s, 0x50, (unsigned char)((block & 1) * BC250_EDID_BLOCK), out, BC250_EDID_BLOCK,
++            block < 2 ? -1 : (int)(block / 2));
++        if (!block) return status;
++        if (status >= 0) {
++            whole = 1;
++            if (Bc250EdidChecksumValid(out)) break;
++        } else if (status != BC250_DISP_STATUS_DEVICE && status != BC250_DISP_STATUS_TIMEOUT) break;
++        if (reads >= EDID_EXTENSION_READS || Bc250DispStall(s->io, EDID_RETRY_US) < 0) break;
++        s->edid_retries++;
++    }
++    return whole ? 0 : status;
++}
++
+ long bc250_ddc_read_edid(BC250_DDC_SESSION *s, unsigned char *bytes, unsigned long capacity, unsigned long *length)
+ {
+     unsigned long block, wanted = BC250_EDID_BLOCK;
+@@ -326,8 +349,7 @@ long bc250_ddc_read_edid(BC250_DDC_SESSION *s, unsigned char *bytes, unsigned lo
+     if (!s || !bytes || !length || capacity < BC250_EDID_BLOCK) return BC250_DISP_STATUS_INVALID;
+     *length = 0;
+     for (block = 0; block * BC250_EDID_BLOCK < wanted; block++) {
+-        status = transfer(s, 0x50, (unsigned char)((block & 1) * BC250_EDID_BLOCK),
+-            bytes + block * BC250_EDID_BLOCK, BC250_EDID_BLOCK, block < 2 ? -1 : (int)(block / 2));
++        status = edid_block(s, block, bytes + block * BC250_EDID_BLOCK);
+         if (status < 0) { s->first_failure = status; return status; }
+         *length += BC250_EDID_BLOCK;
+         if (!block) {
+diff --git a/driver/shim/bc250_ddc.h b/driver/shim/bc250_ddc.h
+index 643dbdc7..f18b5da1 100644
+--- a/driver/shim/bc250_ddc.h
++++ b/driver/shim/bc250_ddc.h
+@@ -10,6 +10,7 @@ typedef struct bc250_ddc_session {
+     unsigned long open, saved, acquired, pad_changed, engine_changed;
+     unsigned long transactions, timeouts, nacks, status;
+     long first_failure, cleanup_failure;
++    unsigned long edid_retries;     // bc250-windows-driver: extra reads of an EDID extension block
+ } BC250_DDC_SESSION;
+ 
+ // All waits, including error cleanup, share Io->BudgetUs. Another engine owner
+diff --git a/driver/shim/bc250_sink.c b/driver/shim/bc250_sink.c
+index cf9cfbfa..ad764f6f 100644
+--- a/driver/shim/bc250_sink.c
++++ b/driver/shim/bc250_sink.c
+@@ -154,6 +154,7 @@ long Bc250SinkDiscover(BC250_DISP_IO* raw,const BC250_SINK_GUARD* guard,unsigned
+     if(!r->TargetCount) {status=BC250_DISP_STATUS_NOT_SUPPORTED;goto done;}
+     r->Phase=BC250_SINK_PHASE_READY;status=0;
+ done:
++    r->EdidRetries=aux.EdidRetries+ddc.edid_retries;
+     raw->Reads=io.Reads;raw->Writes=io.Writes;raw->Refusals=io.Refusals;raw->StalledUs=io.StalledUs;
+     if(!guard->Current(guard->Context) && !r->CleanupStatus)status=BC250_DISP_STATUS_BUSY;
+     r->Status=status;return status;
+diff --git a/driver/shim/bc250_sink.h b/driver/shim/bc250_sink.h
+index 6b7f4183..5fe80169 100644
+--- a/driver/shim/bc250_sink.h
++++ b/driver/shim/bc250_sink.h
+@@ -13,6 +13,7 @@ typedef struct BC250_SINK {
+     unsigned Kind, Phase;
+     long Status, CleanupStatus, AuxStatus, DdcStatus;
+     unsigned long EdidLength, MaxPixelClockKhz, TargetCount;
++    unsigned long EdidRetries;      // bc250-windows-driver: extra reads of an EDID extension block
+     unsigned char Dpcd[16], Edid[BC250_EDID_MAX_BYTES];
+     // GitHub #45 review: DPCD 0x080-0x08F, read for a branch device on DPCD 1.1 and later (DownstreamRead), its
+     // first port's enum BC250_DP_DOWNSTREAM and that converter's pixel-clock limit (0 for none). MaxPixelClockKhz

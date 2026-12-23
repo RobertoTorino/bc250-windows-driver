@@ -17,17 +17,27 @@
 #       and stages the driver package. The GPU changes to it at the next restart. -NoStateSteps leaves out the two
 #       steps of upstream's state worker. -CarryOver accepts the settings of a removed driver that the state worker
 #       finds.
+#       The owner's own driver settings, such as the CU unlock and the GPU's highest clock, stay: remove writes them
+#       in C:\ProgramData\bc250-windows-driver-settings, and finish puts them back.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 finish
 #       after the restart: checks that the GPU runs our driver, then finishes the settings.
+#   powershell -ExecutionPolicy Bypass -File install.ps1 library-add | restore-point | backup [-From <bundle folder>]
+#       the install menu's own steps: library-add copies this bundle into the driver library under
+#       C:\ProgramData\bc250-windows-driver-library, restore-point makes one, backup starts a full backup of the board.
+#       Remove, install and repair run only when a restore point and a full backup are newer than the last finish.
+#       -From names the bundle to use; without it the bundle beside this script, else the library's chosen one.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 repair
 #       installs the driver again from nothing, in three parts with a restart between them: remove, install,
 #       finish. Each run does the next part. The script never restarts the board itself.
 param(
-  [Parameter(Position = 0)][ValidateSet('status', 'remove', 'install', 'finish', 'repair', 'menu')][string]$Action = 'status',
+  [Parameter(Position = 0)][ValidateSet('status', 'remove', 'install', 'finish', 'repair', 'menu', 'library-add', 'restore-point', 'backup')][string]$Action = 'status',
+  [string]$From,
   [switch]$NoStateSteps,
   [switch]$CarryOver
 )
 $ErrorActionPreference = 'Stop'
+# Started from PowerShell 7, Windows PowerShell gets its module folders, and then has no certificate drive.
+$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
 
 $Here = $PSScriptRoot
 $GpuId = 'PCI\VEN_1002&DEV_13FE'
@@ -57,6 +67,8 @@ $LogPath = Join-Path $DataDir 'install.log'
 if ($Action -in @('remove', 'status')) { $LogPath = Join-Path $Here ($Action + '-' + (Get-Date).ToString('yyyyMMdd-HHmmss') + '.log') }
 if ($Action -eq 'menu') { $LogPath = $null }
 $RepairPath = Join-Path $DataDir 'repair.json'
+# The owner's own driver settings. Not in the data folder, because remove takes that one away.
+$KeptPath = Join-Path $env:ProgramData 'bc250-windows-driver-settings\settings.json'
 $Repairing = $false
 $DriverData = $(if ($env:DriverData) { $env:DriverData } else { Join-Path $env:SystemRoot 'System32\drivers\DriverData' })
 $StateDir = Join-Path $DriverData 'amdgpu-wddm\StateV2'
@@ -276,12 +288,15 @@ function Get-AdapterLeftovers {
 # check that nothing is left. The user-mode drivers keep caches in each account's %LOCALAPPDATA%: amdgpu-wddm, and
 # the Mesa shader cache of hosted RADV. They also write logs in %TEMP% when their diagnostics are on.
 $UserFolders = @('AppData\Local\amdgpu-wddm', 'AppData\Local\mesa_shader_cache', 'AppData\Local\mesa_shader_cache_db',
-  'AppData\Local\bc250-windows-driver', 'AppData\Local\bc250-windows')
+  'AppData\Local\mesa_shader_cache_sf', 'AppData\Local\bc250-windows-driver', 'AppData\Local\bc250-windows')
 # Upstream's installer data and the user-mode drivers' game logs, the driver's state and board memory, the driver's
-# own logs in its service state folder, the folders of the earlier test scripts, and upstream's old firmware folder.
-# C:\BC250 itself belongs to the ACPI fix and stays.
+# own logs in its service state folder, the folders of the earlier test scripts, upstream's old firmware folder, and
+# the desktop driver's debug logs. C:\BC250 itself belongs to the ACPI fix and stays.
 $MachineFolders = @((Join-Path $env:ProgramData 'amdgpu-wddm'), (Join-Path $DriverData 'amdgpu-wddm'),
-  (Join-Path $env:windir "ServiceState\$Service"), (Join-Path $env:ProgramData 'bc250-windows'), 'C:\BC250\firmware')
+  (Join-Path $env:windir "ServiceState\$Service"), (Join-Path $env:ProgramData 'bc250-windows'), 'C:\BC250\firmware',
+  'C:\BC250\e26\umdlogs')
+# Upstream's copy of the board's memory setting, from a change of its state format. Only SYSTEM can delete it.
+$BoardMemoryKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\amdgpu-wddm-board-memory'
 # The task of tools\board\restart-log.ps1, which reads the driver's log.
 $BoardTasks = @('bc250 restart log')
 function Get-BoardTasks { return @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $BoardTasks -contains $_.TaskName }) }
@@ -360,7 +375,7 @@ function Get-Traces {
   $t = New-Object System.Collections.ArrayList
   foreach ($p in @(Get-StorePackages)) { [void]$t.Add("driver package $($p.published), version $($p.version)") }
   foreach ($d in @(Get-ChildItem -LiteralPath $Repository -Directory -Filter 'bc250kmd.inf_*' -ErrorAction SilentlyContinue)) { [void]$t.Add("folder $($d.FullName)") }
-  foreach ($k in @($ServiceKey, $SoftwareKey, $SoftwareKeyWow)) { if (Test-Path -LiteralPath $k) { [void]$t.Add("key $(Format-Key $k)") } }
+  foreach ($k in @($ServiceKey, $SoftwareKey, $SoftwareKeyWow, $BoardMemoryKey)) { if (Test-Path -LiteralPath $k) { [void]$t.Add("key $(Format-Key $k)") } }
   $mft = Get-MftKeys
   foreach ($k in @($mft.com, $mft.transform, $mft.membership)) { if (Test-Path -LiteralPath $k) { [void]$t.Add("key $(Format-Key $k)") } }
   foreach ($v in @(Get-AdapterLeftovers) + @(Get-RegistrationLeftovers)) { [void]$t.Add("value $(Format-Key $v.key)\$($v.name)") }
@@ -449,7 +464,298 @@ function Save-Record($Record) {
 }
 function Set-RecordValue($Record, [string]$Name, $Value) { $Record | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
 
+# ---- the owner's own driver settings --------------------------------------------------------------------------
+# The driver keeps a value that someone set apart from its factory value, as an override. Remove deletes the store they
+# are in, so it writes them down first, and finish sets them again. Only whole numbers (REG_DWORD, type 4) are kept.
+# A settings.json that is not put back yet stays: a second remove, or one of a driver that did not start, adds to it.
+function Get-OwnSettings {
+  if (-not (Test-Path -LiteralPath $Cli)) { return $null }
+  $n = Invoke-Native $Cli @('state', 'snapshot')
+  if ($n.code -ne 0) { return $null }
+  try { $all = $n.text | ConvertFrom-Json } catch { return $null }
+  if (-not $all.PSObject.Properties['items'] -or $all.error -ne 0) { return $null }
+  $own = @($all.items | Where-Object { $_.kind -eq 'setting' -and $_.override.status -eq 'ok' })
+  return ,@($own | ForEach-Object { [pscustomobject]@{ path = [string]$_.path; name = [string]$_.name; type = [int]$_.override.type; value = $_.override.value } })
+}
+function Read-Kept {
+  if (-not (Test-Path -LiteralPath $KeptPath)) { return $null }
+  try { return (Get-Content -LiteralPath $KeptPath -Raw | ConvertFrom-Json) } catch { return $null }
+}
+function Save-Kept($Settings, $Parameters, [bool]$Restored) {
+  [void][IO.Directory]::CreateDirectory((Split-Path $KeptPath))
+  $kept = [pscustomobject]@{ schema = 1; restored = $Restored; settings = @($Settings); parameters = @($Parameters) }
+  [IO.File]::WriteAllText($KeptPath, ($kept | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+}
+# Older entries first, so that a value the driver has now wins.
+function Merge-Kept($Old, $New) {
+  $by = [ordered]@{}
+  foreach ($s in @($Old) + @($New)) { if ($s) { $by["$($s.path)|$($s.name)"] = $s } }
+  return ,@($by.Values)
+}
+function Save-OwnSettings {
+  $own = Get-OwnSettings
+  $old = Read-Kept
+  if ($null -eq $own) {
+    Say "  the driver's settings could not be read. $(if ($old) { "What $KeptPath holds stays" } else { 'Nothing was kept' })"
+    return
+  }
+  foreach ($s in @($own | Where-Object { $_.type -ne 4 })) { Say "  NOT kept: $($s.name), which is not a number" }
+  $settings = @($own | Where-Object { $_.type -eq 4 })
+  # The two values of cu-unlock.ps1 stand beside the store, in the service's Parameters key.
+  $have = Read-Values "$ServiceKey\Parameters"
+  $parameters = @('CuUnlockMasks', 'CuUnlockOnce' | Where-Object { $have.Contains($_) } | ForEach-Object { [pscustomobject]@{ path = ''; name = $_; type = 4; value = $have[$_] } })
+  if ($old -and -not $old.restored) { $settings = Merge-Kept $old.settings $settings; $parameters = Merge-Kept $old.parameters $parameters }
+  Save-Kept $settings $parameters $false
+  if (-not ($settings.Count + $parameters.Count)) { Say '  none: every setting has its factory value' }
+  foreach ($s in @($settings) + @($parameters)) { Say "  kept: $($s.name) = $($s.value)" }
+}
+# Returns the names that were put back. CuDisableWgp and the like go before CuMode, so that no start sees half of it.
+function Restore-OwnSettings {
+  $kept = Read-Kept
+  if (-not $kept -or $kept.restored) { Say '  none to put back'; return ,@() }
+  $done = @(); $failed = @()
+  foreach ($s in @($kept.settings | Where-Object { $_ } | Sort-Object { $_.name -eq 'CuMode' })) {
+    $a = @('state', 'set', [string]$s.name, [string]$s.value)
+    if ($s.path) { $a += [string]$s.path }
+    $n = Invoke-Native $Cli $a
+    if ($n.code -eq 0) { $done += "$($s.path)|$($s.name)" } else { Say "  NOT put back: $($s.name) = $($s.value): $($n.text)"; $failed += $s }
+  }
+  # Read back from the driver: the answer of state set alone is not the proof.
+  $now = Get-OwnSettings
+  foreach ($s in @($kept.settings | Where-Object { $_ -and $done -contains "$($_.path)|$($_.name)" })) {
+    $r = @($now | Where-Object { $_.name -eq $s.name -and $_.path -eq $s.path })
+    if ($r.Count -and [string]$r[0].value -eq [string]$s.value) { Say "  put back: $($s.name) = $($s.value)" }
+    else { Say "  NOT put back: $($s.name) = $($s.value), the driver holds another value"; $done = @($done | Where-Object { $_ -ne "$($s.path)|$($s.name)" }); $failed += $s }
+  }
+  $failedParameters = @()
+  foreach ($s in @($kept.parameters | Where-Object { $_ })) {
+    try {
+      if (-not (Test-Path -LiteralPath "$ServiceKey\Parameters")) { New-Item -Path "$ServiceKey\Parameters" -Force | Out-Null }
+      New-ItemProperty -LiteralPath "$ServiceKey\Parameters" -Name $s.name -Value ([int]$s.value) -PropertyType DWord -Force | Out-Null
+      Say "  put back: $($s.name) = $($s.value)"; $done += "|$($s.name)"
+    } catch { Say "  NOT put back: $($s.name) = $($s.value): $($_.Exception.Message)"; $failedParameters += $s }
+  }
+  if ($failed.Count + $failedParameters.Count) { Save-Kept $failed $failedParameters $false }
+  else { Save-Kept $kept.settings $kept.parameters $true }
+  return ,@($done)
+}
+
+# ---- the driver library and the safeguards -------------------------------------------------------------------
+# The install menu is for development. It keeps every driver version it is given in a library of its own, beside the
+# driver's data folder, which remove clears. Each version is a whole bundle, in a folder named by its version. A
+# version is Beta until the owner approves it: an empty file 'approved' in its folder says so.
+# Remove, install and repair change the board. They run only when a restore point and a full backup of the board
+# (Bare Metal Recovery) are both newer than the last driver change, which is the last finish. This script reads both
+# from Windows: a box is never ticked by hand.
+$LibraryDir = Join-Path $env:ProgramData 'bc250-windows-driver-library'
+$LibraryFile = Join-Path $LibraryDir 'library.json'
+$EvidenceDir = Join-Path $LibraryDir 'logs'
+$Wbadmin = Join-Path $env:SystemRoot 'System32\wbadmin.exe'
+$Checked = @{}
+function Get-TesterName($B) {
+  if ([string]$B.upstream_tag -match 'tester\.([0-9A-Za-z]+)\z') { return $Matches[1] }
+  return [string]$B.product_version
+}
+function Read-Library {
+  $empty = [pscustomobject]@{ schema = 1; chosen = ''; last_change = '' }
+  if (-not (Test-Path -LiteralPath $LibraryFile)) { return $empty }
+  try { return (Get-Content -LiteralPath $LibraryFile -Raw | ConvertFrom-Json) } catch { return $empty }
+}
+function Set-LibraryValue([string]$Name, [string]$Value) {
+  $s = Read-Library
+  $s | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+  [void][IO.Directory]::CreateDirectory($LibraryDir)
+  [IO.File]::WriteAllText($LibraryFile, ($s | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+}
+# The versions in the library, oldest first, each with a letter.
+function Get-LibraryEntries {
+  # Each entry goes down the pipeline on its own, so that a filter sees one entry at a time.
+  if (-not (Test-Path -LiteralPath $LibraryDir)) { return }
+  $entries = @(foreach ($d in @(Get-ChildItem -LiteralPath $LibraryDir -Directory | Where-Object { $_.Name -ne 'logs' -and $_.Name -notlike '*.part' })) {
+    $f = Join-Path $d.FullName 'bundle.json'
+    if (-not (Test-Path -LiteralPath $f)) { continue }
+    try { $b = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { continue }
+    [pscustomobject]@{ version = [string]$b.version; name = (Get-TesterName $b); folder = $d.FullName; bundle = $b
+      approved = (Test-Path -LiteralPath (Join-Path $d.FullName 'approved')) }
+  })
+  $entries = @($entries | Sort-Object { [version](($_.version -split '-')[0]) }, { $_.version })
+  for ($i = 0; $i -lt $entries.Count; $i++) { $entries[$i] | Add-Member -NotePropertyName letter -NotePropertyValue ([string][char](65 + $i)) -Force }
+  return $entries
+}
+# The files of a bundle that are missing, or that are not the ones build.ps1 made.
+function Get-BundleFaults([string]$Folder, $B) {
+  $faults = @()
+  foreach ($f in @($B.files)) {
+    $p = Join-Path $Folder ($f.path -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Sha256 $p) -ine $f.sha256) { $faults += [string]$f.path }
+  }
+  return ,$faults
+}
+# Copies the bundle this script runs from into the library and checks the copy. This script becomes the library's
+# own: the newest install script works with every version, and keeps the owner's settings.
+function Add-ToLibrary {
+  Step 'Add this bundle to the driver library'
+  $faults = Get-BundleFaults $Here $Bundle
+  if ($faults.Count) { Stop-Here "the bundle is not complete: $($faults -join ', ')" }
+  $dest = Join-Path $LibraryDir $Bundle.version
+  if (Test-Path -LiteralPath (Join-Path $dest 'bundle.json')) { Say "  $($Bundle.version) is in the library already" }
+  else {
+    [void][IO.Directory]::CreateDirectory($LibraryDir)
+    $part = "$dest.part"
+    if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Recurse -Force }
+    Copy-Item -LiteralPath $Here -Destination $part -Recurse
+    $faults = Get-BundleFaults $part $Bundle
+    if ($faults.Count) { Remove-Item -LiteralPath $part -Recurse -Force; Stop-Here "the copy is not complete: $($faults -join ', ')" }
+    Rename-Item -LiteralPath $part -NewName (Split-Path $dest -Leaf)
+    Say "  added: $(Get-TesterName $Bundle) $($Bundle.version), $(@($Bundle.files).Count) files checked, Beta"
+  }
+  $own = Join-Path $LibraryDir 'install.ps1'
+  if ($PSCommandPath -ine $own) { Copy-Item -LiteralPath $PSCommandPath -Destination $own -Force }
+  $cmd = Join-Path $Here 'install.cmd'
+  if (Test-Path -LiteralPath $cmd) { Copy-Item -LiteralPath $cmd -Destination (Join-Path $LibraryDir 'install.cmd') -Force }
+  Say "  the library's menu: $(Join-Path $LibraryDir 'install.cmd')"
+}
+# The last driver change: the last finish of this script, or else the newest install of the driver's service that
+# Windows logged. Without either, a day ago.
+function Get-LastChange {
+  $s = Read-Library
+  if ($s.PSObject.Properties['last_change'] -and $s.last_change) {
+    try { return [datetime]::Parse($s.last_change, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { }
+  }
+  $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7045 } -MaxEvents 500 -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'amdgpu-wddm kernel-mode driver|bc250kmd' } | Select-Object -First 1)
+  if ($e.Count) { return $e[0].TimeCreated }
+  return (Get-Date).AddDays(-1)
+}
+function Get-NewestRestorePoint {
+  $r = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Sort-Object SequenceNumber | Select-Object -Last 1)
+  if (-not $r.Count) { return $null }
+  return [pscustomobject]@{ time = [Management.ManagementDateTimeConverter]::ToDateTime($r[0].CreationTime); text = [string]$r[0].Description }
+}
+function New-RestorePoint {
+  Step 'Restore point'
+  $c = @(Get-LibraryEntries | Where-Object { $_.version -eq (Read-Library).chosen })
+  $text = "before driver change$(if ($c.Count) { " to $($c[0].name)" })"
+  $before = Get-NewestRestorePoint
+  try { Checkpoint-Computer -Description $text -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue }
+  catch { Stop-Here "Windows made no restore point: $($_.Exception.Message) Is System Protection on for C:?" }
+  $after = Get-NewestRestorePoint
+  if (-not $after -or ($before -and $after.time -le $before.time)) { Stop-Here 'Windows made no restore point. Windows makes one a day at most, unless SystemRestorePointCreationFrequency is 0.' }
+  Say "  made: $($after.time.ToString('dd-MM-yyyy HH:mm')) $($after.text)"
+}
+# The newest backup that the whole board can come back from (Bare Metal Recovery), read from wbadmin's English
+# words. Its version identifier is in UTC.
+function Read-Backups([string]$Text) {
+  $newest = $null
+  foreach ($block in ($Text -split '\r?\n[ \t]*\r?\n')) {
+    if ($block -notmatch 'Version identifier: (\d\d)/(\d\d)/(\d{4})-(\d\d):(\d\d)') { continue }
+    $t = (New-Object DateTime ([int]$Matches[3]), ([int]$Matches[1]), ([int]$Matches[2]), ([int]$Matches[4]), ([int]$Matches[5]), 0, ([DateTimeKind]::Utc)).ToLocalTime()
+    if ($block -notmatch 'Can recover: .*Bare Metal Recovery') { continue }
+    $target = $(if ($block -match 'Backup target: .*\(([A-Za-z]:)\)') { $Matches[1] } else { '' })
+    if (-not $newest -or $t -gt $newest.time) { $newest = [pscustomobject]@{ time = $t; target = $target } }
+  }
+  return $newest
+}
+function Get-NewestBackup { return (Read-Backups (Invoke-Native $Wbadmin @('get', 'versions')).text) }
+# A full backup of the board to the drive of the last one, in a window of its own: it takes about an hour.
+function Start-Backup {
+  Step 'Full backup of the board'
+  $last = Get-NewestBackup
+  if (-not $last -or -not $last.target) { Stop-Here 'no earlier backup names a drive. Make the first one with Windows Backup, then this menu can repeat it.' }
+  $line = "& '$Wbadmin' start backup -backupTarget:$($last.target) -allCritical -include:C: -quiet; Write-Host ''; Write-Host 'The backup has ended. Close this window, and look at the boxes in the menu.'"
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($line))
+  Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-NoExit', '-EncodedCommand', $encoded)
+  Say "  started in a window of its own, to $($last.target), the drive of the last backup. It takes about an hour. Start no game meanwhile."
+}
+function Get-Safeguards {
+  $since = Get-LastChange
+  $rp = Get-NewestRestorePoint
+  $bk = Get-NewestBackup
+  return [pscustomobject]@{ since = $since; restore = $rp; backup = $bk
+    restore_ok = [bool]($rp -and $rp.time -gt $since); backup_ok = [bool]($bk -and $bk.time -gt $since) }
+}
+function Assert-Safeguards {
+  # The restore point is required; the full backup is optional (owner, 22-12-2026: it takes about an hour).
+  Step 'Restore point'
+  $g = Get-Safeguards
+  $at = $g.since.ToString('dd-MM-yyyy HH:mm')
+  if (-not $g.restore_ok) { Stop-Here "a restore point newer than the last driver change ($at) is missing. Nothing was changed. Make it in the menu first: P." }
+  Say "  the restore point of $($g.restore.time.ToString('dd-MM-yyyy HH:mm')) is newer than the last driver change, $at"
+  if ($g.backup_ok) { Say "  the backup of $($g.backup.time.ToString('dd-MM-yyyy HH:mm')) is newer too" } else { Say "  no full backup newer than $at (optional)" }
+}
+# The screen's scale as the person at the board sees it now. Windows' AppliedDPI changes only at the next sign-in.
+function Get-ScreenScale {
+  if (-not ('Bc250WindowsDriver.Screen' -as [type])) {
+    Add-Type -Namespace Bc250WindowsDriver -Name Screen -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+[DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(long point, uint flags);
+[DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint x, out uint y);
+'@
+  }
+  $old = [Bc250WindowsDriver.Screen]::SetThreadDpiAwarenessContext([IntPtr](-4))
+  try {
+    $x = [uint32]0; $y = [uint32]0
+    if ([Bc250WindowsDriver.Screen]::GetDpiForMonitor([Bc250WindowsDriver.Screen]::MonitorFromPoint(0, 1), 0, [ref]$x, [ref]$y) -ne 0) { return $null }
+    return [int][Math]::Round($x / 0.96)
+  } finally { [void][Bc250WindowsDriver.Screen]::SetThreadDpiAwarenessContext($old) }
+}
+# The screen's name and how much of its EDID Windows got: Windows keeps a scale per EDID, so a TV that answers with
+# 128 bytes in one start and 256 in another is two screens to it.
+function Get-ScreenIdentity {
+  $m = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | Where-Object { $_.Active })
+  if (-not $m.Count) { return 'no screen' }
+  $id = $m[0].InstanceName -replace '_\d+\z', ''
+  $edid = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters" -Name EDID -ErrorAction SilentlyContinue).EDID
+  $name = (@($m[0].UserFriendlyName | Where-Object { $_ }) | ForEach-Object { [char]$_ }) -join ''
+  return "$name, EDID $(if ($edid) { "$($edid.Length) bytes" } else { 'not read' })"
+}
+function Get-Cores { return [int](@(Get-CimInstance Win32_Processor) | Measure-Object NumberOfCores -Sum).Sum }
+# What the board should be after a driver change, read from the board itself.
+function Show-Checks {
+  Step 'Checks of the board'
+  $b = Get-Binding
+  $entry = @(Get-LibraryEntries | Where-Object { $b.inf_sha256 -and $_.bundle.inf_sha256 -ieq $b.inf_sha256 })
+  Say "  driver: $(if ($entry.Count) { "$($entry[0].name) $($entry[0].version)" } elseif ($b.service -ieq $Service) { "bc250kmd, $($b.inf), not in the library" } else { "none, the GPU uses '$($b.service)'" })"
+  $kept = Read-Kept
+  $now = Get-OwnSettings
+  if ($kept -and @($kept.settings | Where-Object { $_ }).Count) {
+    foreach ($s in @($kept.settings | Where-Object { $_ })) {
+      $r = @($now | Where-Object { $_.name -eq $s.name -and $_.path -eq $s.path })
+      Say "  $($s.name) = $($s.value): $(if ($r.Count -and [string]$r[0].value -eq [string]$s.value) { 'yes' } elseif ($r.Count) { "NO, it is $($r[0].value)" } else { 'NO, the driver has its factory value' })"
+    }
+  } else { Say '  your own settings: none written down' }
+  Say "  CPU cores: $(Get-Cores)"
+  $scale = Get-ScreenScale
+  Say "  display scale: $(if ($null -eq $scale) { 'not read' } elseif ($scale -eq 100) { '100%' } else { "$scale%, NOT 100%" })"
+  Say "  screen: $(Get-ScreenIdentity)"
+}
+# For the driver's maker: the driver's own log and settings, Windows' warnings since the start and the install's log
+# with these checks, in a folder per driver change. The user's and the computer's names are left out.
+function Save-Evidence([string]$Name) {
+  $dir = Join-Path $EvidenceDir ((Get-Date).ToString('yyyy-MM-dd_HH-mm-ss') + "_$Name")
+  [void][IO.Directory]::CreateDirectory($dir)
+  $mask = { param($t) ([string]$t) -replace [regex]::Escape($env:USERNAME), '<user>' -replace [regex]::Escape($env:COMPUTERNAME), '<computer>' }
+  if (Test-Path -LiteralPath $Cli) {
+    foreach ($p in @(@('driver-log.txt', @('log')), @('driver-settings.json', @('state', 'snapshot')), @('driver-dpm.txt', @('dpm')))) {
+      [IO.File]::WriteAllText((Join-Path $dir $p[0]), (& $mask (Invoke-Native $Cli $p[1]).text))
+    }
+  }
+  $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+  $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = $boot; Level = 1, 2, 3 } -ErrorAction SilentlyContinue |
+    ForEach-Object { "$($_.TimeCreated.ToString('s')) $($_.ProviderName) $($_.Id) $($_.Message -replace '\s+', ' ')" })
+  [IO.File]::WriteAllText((Join-Path $dir 'windows-warnings.txt'), (& $mask ($events -join "`r`n")))
+  if (Test-Path -LiteralPath $LogPath) { [IO.File]::WriteAllText((Join-Path $dir 'install.log'), (& $mask ([IO.File]::ReadAllText($LogPath)))) }
+  Say "  saved for the driver's maker: $dir"
+}
+
 # ---- the guards every action passes ---------------------------------------------------------------------------
+# The bundle: the one named with -From, else the one beside this script, else the chosen one of the library.
+if ($From) { $Here = $From }
+elseif (-not (Test-Path -LiteralPath (Join-Path $Here 'bundle.json'))) {
+  $pick = @(Get-LibraryEntries | Where-Object { $_.version -eq (Read-Library).chosen })
+  if (-not $pick.Count) { $pick = @(Get-LibraryEntries | Select-Object -Last 1) }
+  if ($pick.Count) { $Here = $pick[0].folder }
+}
 $bundleFile = Join-Path $Here 'bundle.json'
 if (-not (Test-Path -LiteralPath $bundleFile)) { Show "STOPPED: no bundle.json beside this script. Run it from the bundle folder that build.ps1 makes."; exit 2 }
 $Bundle = Get-Content -LiteralPath $bundleFile -Raw | ConvertFrom-Json
@@ -570,6 +876,9 @@ function Show-Status {
 # ---- remove ---------------------------------------------------------------------------------------------------
 function Invoke-Remove {
   $rec = Read-Record
+  Step 'Your own driver settings'
+  Save-OwnSettings
+
   Step 'Scheduled tasks and the RunOnce entry of upstream''s installer'
   foreach ($t in @(Get-Tasks)) {
     try {
@@ -733,6 +1042,7 @@ function Invoke-Remove {
     $paths += @(Get-TempFiles (Join-Path $p.path 'AppData\Local\Temp'))
   }
   $paths += @(Get-OurLoaderFiles)
+  if (Test-Path -LiteralPath $BoardMemoryKey) { $paths += $BoardMemoryKey }
   $atRestart = @()
   if (-not $paths.Count) { Say '  none' }
   else {
@@ -754,27 +1064,35 @@ function Invoke-Remove {
     if ($atRestart -contains ($l -replace '\A(file|folder) ', '')) { Say "  LEFT, goes at the restart: $l" } else { Say "  LEFT: $l" }
   }
 
-  # Our own data folder goes last: the install's log, its record and the repair record. It stays while anything else
-  # is left, because the next remove needs the record. A repair keeps it, because its record says which part comes
-  # next.
+  # What Windows deletes at the restart needs no second remove. $stays is what does.
+  $later = @($left | Where-Object { $atRestart -contains ($_ -replace '\A(file|folder) ', '') })
+  $stays = @($left | Where-Object { $later -notcontains $_ })
+
+  # Our own data folder goes last: the install's log, its record and the repair record. It stays while a next remove
+  # is needed, because that one needs the record. A repair keeps it, because its record says which part comes next.
   if ($script:Repairing) { if (Test-Path -LiteralPath $RecordPath) { Remove-Item -LiteralPath $RecordPath -Force } }
   else {
     Step 'Our data folder'
     if (-not (Test-Path -LiteralPath $DataDir)) { Say "  no $DataDir" }
-    elseif ($left.Count) { Say "  kept $DataDir`: the next remove needs the record in it"; $left += @("folder $DataDir") }
+    elseif ($stays.Count) { Say "  kept $DataDir`: the next remove needs the record in it"; $stays += @("folder $DataDir") }
     else {
       try { Remove-Item -LiteralPath $DataDir -Recurse -Force -ErrorAction Stop; Say "  removed $DataDir" }
-      catch { Say "  NOT removed: ${DataDir}: $($_.Exception.Message)"; $left += @("folder $DataDir") }
+      catch { Say "  NOT removed: ${DataDir}: $($_.Exception.Message)"; $stays += @("folder $DataDir") }
     }
   }
   Say ''
   Say '  not ours, and as it was: test signing'
+  if (Test-Path -LiteralPath $KeptPath) { Say "  kept for the next install: your own driver settings, in $KeptPath" }
   Say "  the log of this remove: $LogPath"
   Say ''
   if ($script:Repairing) { return }
-  if ($left.Count) {
-    $what = if ($left.Count -eq 1) { '1 thing is left' } else { "$($left.Count) things are left" }
-    Say-Next "Removed, but $what. Restart the board now, then run remove again. A file in use goes at the restart."
+  if ($stays.Count) {
+    $what = if ($stays.Count -eq 1) { '1 thing is left' } else { "$($stays.Count) things are left" }
+    Say-Next "Removed, but $what. Restart the board now, then run remove again."
+  }
+  elseif ($later.Count) {
+    $what = if ($later.Count -eq 1) { '1 thing was in use. Windows deletes it' } else { "$($later.Count) things were in use. Windows deletes them" }
+    Say-Next "Removed. $what at the restart. Restart the board now, with Restart and not with Shut down. You do not have to run remove again."
   }
   else { Say-Next "Removed. Nothing of the driver is left. Restart the board now$(if ($restart) { ' (Windows asked for it)' }). The GPU then runs on Microsoft Basic Display Adapter." }
 }
@@ -1054,6 +1372,9 @@ function Invoke-Finish {
     Say ("  bc250kmd_cli $($a -join ' '): exit $($n.code): " + ($n.text -replace "`n", ' | '))
   }
 
+  Step 'Your own driver settings'
+  $back = Restore-OwnSettings
+
   Step 'DisplayPort audio'
   # The GPU's audio function keeps Windows' own driver, which leaves it on a line interrupt. Upstream's release
   # moves it to message-signaled interrupts, and so do we. A failure here does not stop the finish.
@@ -1105,8 +1426,12 @@ function Invoke-Finish {
   } catch { Say "  NOT registered: $($_.Exception.Message). The driver itself is not affected." }
 
   Step 'The fan and the record of recent launches'
-  $n = Invoke-Native $Cli @('fan', 'auto', 'store')
-  Say ("  bc250kmd_cli fan auto store: exit $($n.code): " + ($n.text -replace "`n", ' | '))
+  # A finish that runs again leaves the fan alone too.
+  if ($back -contains '|FanMode' -or $rec.phase -eq 'finished') { Say '  the fan keeps your own setting' }
+  else {
+    $n = Invoke-Native $Cli @('fan', 'auto', 'store')
+    Say ("  bc250kmd_cli fan auto store: exit $($n.code): " + ($n.text -replace "`n", ' | '))
+  }
   $control = 'HKCU:\Software\amdgpu-wddm\Control'
   if (-not (Test-Path -LiteralPath $control)) { New-Item -Path $control -Force | Out-Null }
   Set-ItemProperty -LiteralPath $control -Name RecordRecentLaunches -Value 0 -Type DWord
@@ -1123,6 +1448,7 @@ function Invoke-Finish {
   $rec.phase = 'finished'; Save-Record $rec
   Say ''
   if ($script:Repairing) { return }
+  if ($back.Count) { Say-Next "Finished. The GPU runs bc250-windows-driver $($Bundle.version). Your own settings are back. Restart the board once more: they count from the next start."; return }
   Say-Next "Finished. The GPU runs bc250-windows-driver $($Bundle.version). The PATH change counts for programs started after the next restart."
 }
 
@@ -1172,69 +1498,144 @@ function Invoke-Repair {
     Say 'Repair, part 3 of 3: finish'
     Invoke-Finish
     Clear-Repair
+    Set-LibraryValue 'last_change' (Get-Date).ToString('o')
+    Show-Checks; Save-Evidence (Get-TesterName $Bundle)
     Say-Next 'The repair is done. The PATH change counts for programs started after the next restart.'
   }
 }
 
-# ---- menu: the four actions without a command to type ----------------------------------------------------------
+# ---- menu: the actions without a command to type --------------------------------------------------------------
+# A line in a color of its own, wrapped like Show.
+function Show-In([string]$Text, [ConsoleColor]$Color) {
+  foreach ($l in (Format-Lines $Text)) { Write-Host ($Margin + $l) -ForegroundColor $Color }
+}
+# The top line: the driver the GPU runs, its clock limit, the CU unlock and the CPU's cores.
+function Get-GpuLine($Running) {
+  $b = Get-Binding
+  $own = Get-OwnSettings
+  $limit = @($own | Where-Object { $_.name -eq 'DpmMaxMHz' -and -not $_.path })
+  $cu = @($own | Where-Object { $_.name -eq 'CuMode' -and -not $_.path })
+  $driver = $(if ($Running.Count) { "$($Running[0].name) $($Running[0].version) $(if ($Running[0].approved) { 'approved' } else { 'Beta' })" }
+    elseif ($b.service -ieq $Service) { 'bc250kmd, not in the library' } else { 'no bc250kmd driver' })
+  return "GPU: $driver | $(if ($limit.Count) { "$($limit[0].value) MHz" } else { 'factory clock' }) | CU unlock $(if ($cu.Count) { 'on' } else { 'off' }) | $(Get-Cores) cores"
+}
 function Show-Menu {
   # Each choice runs this script again in a process of its own, so that a step that stops leaves the menu open.
   # A choice that changes the board asks first. The numbers 2 to 6 follow the order of use: remove, restart,
-  # install, restart, finish. That is why the restart is in the list twice.
+  # install, restart, finish. That is why the restart is in the list twice. The last field: locked until the
+  # restore point and the backup are newer than the last driver change.
   $choices = [ordered]@{
-    '1' = @('Status: read the board, change nothing', @('status'), $false)
-    '2' = @('Remove an earlier driver', @('remove'), $true)
-    '3' = @('Restart the board', $null, $true)
-    '4' = @('Install', @('install'), $true)
-    '5' = @('Restart the board', $null, $true)
-    '6' = @('Finish', @('finish'), $true)
-    '7' = @('Other install: without the state steps', @('install', '-NoStateSteps'), $true)
-    '8' = @('Other install: carry over the settings of a removed driver', @('install', '-CarryOver'), $true)
-    '9' = @('Repair: install the driver again from nothing, in 3 parts', @('repair'), $true)
+    '1' = @('Status: read the board, change nothing', @('status'), $false, $false)
+    'L' = @('Choose the driver to install', $null, $false, $false)
+    'P' = @('Make a restore point', @('restore-point'), $false, $false)
+    'K' = @('Start a backup (about an hour)', @('backup'), $false, $false)
+    'A' = @('Add this bundle to the library', @('library-add'), $false, $false)
+    '2' = @('Remove the running driver', @('remove'), $true, $true)
+    '3' = @('Restart the board', $null, $true, $false)
+    '4' = @('Install', @('install'), $true, $true)
+    '5' = @('Restart the board', $null, $true, $false)
+    '6' = @('Finish: your settings back, then the checks', @('finish'), $true, $false)
+    '7' = @('Other install: without the state steps', @('install', '-NoStateSteps'), $true, $true)
+    '8' = @('Other install: carry over the settings', @('install', '-CarryOver'), $true, $true)
+    '9' = @('Repair: install again from nothing, in 3 parts', @('repair'), $true, $true)
   }
   $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   # A window that fits the lines: 80 wide and 40 high, with room to scroll back. A console that does not take a
   # size keeps its own.
   try {
     $ui = $Host.UI.RawUI
-    $high = [Math]::Min(40, $ui.MaxPhysicalWindowSize.Height)
+    $high = [Math]::Min(44, $ui.MaxPhysicalWindowSize.Height)
     $ui.WindowSize = New-Object System.Management.Automation.Host.Size ([Math]::Min(80, $ui.WindowSize.Width)), ([Math]::Min($high, $ui.WindowSize.Height))
     $ui.BufferSize = New-Object System.Management.Automation.Host.Size 80, 3000
     $ui.WindowSize = New-Object System.Management.Automation.Host.Size 80, $high
   } catch { }
+  # This script's own bundle, when it runs from one: it can go into the library.
+  $mine = $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'bundle.json')) { Get-Content -LiteralPath (Join-Path $PSScriptRoot 'bundle.json') -Raw | ConvertFrom-Json } else { $null })
   while ($true) {
+    $entries = @(Get-LibraryEntries)
+    $chosen = @($entries | Where-Object { $_.version -eq (Read-Library).chosen })
+    $b = Get-Binding
+    $running = @($entries | Where-Object { $b.inf_sha256 -and $_.bundle.inf_sha256 -ieq $b.inf_sha256 })
+    $g = Get-Safeguards
+    $open = $g.restore_ok
+    $add = [bool]($mine -and -not @($entries | Where-Object { $_.version -eq $mine.version }).Count)
     Show ''
-    Show "bc250-windows-driver $($Bundle.version)"
-    try { Show-Bar (Get-StateLine) } catch { Show "The state of the GPU could not be read: $($_.Exception.Message)" }
+    Show-In 'bc250-windows-driver: install menu (development)' White
+    try { Show-In (Get-GpuLine $running) Gray } catch { Show-In "The GPU could not be read: $($_.Exception.Message)" Red }
     Show ''
-    foreach ($k in $choices.Keys) { Show "  $k  $($choices[$k][0])" }
+    Show-In 'Driver library' White
+    if (-not $entries.Count) { Show '  empty. Choose A to add this bundle.' }
+    foreach ($e in $entries) {
+      if (-not $Checked.ContainsKey($e.folder)) { $Checked[$e.folder] = (Get-BundleFaults $e.folder $e.bundle).Count }
+      $files = $(if ($Checked[$e.folder]) { "$($Checked[$e.folder]) files NOT right" } else { "$(@($e.bundle.files).Count) files checked" })
+      Show "  $($e.letter)  $($e.name)  $($e.version)  $(if ($e.approved) { 'approved' } else { 'Beta' })  $files$(if ($running.Count -and $running[0].version -eq $e.version) { '   (running now)' })"
+    }
+    if ($chosen.Count) { Show-In "  To install: $($chosen[0].letter)  $($chosen[0].name)" Yellow } else { Show-In '  To install: none chosen yet, choose L' Yellow }
+    Show ''
+    Show-In 'Before a change' White
+    $since = $g.since.ToString('dd-MM-yyyy HH:mm')
+    $rc = $(if ($g.restore_ok) { 'Green' } else { 'Red' }); $bc = $(if ($g.backup_ok) { 'Green' } else { 'DarkYellow' })
+    Show-In "  [$(if ($g.restore_ok) { 'x' } else { ' ' })] Restore point     $(if ($g.restore) { $g.restore.time.ToString('dd-MM-yyyy HH:mm') } else { 'none' })" $rc
+    if ($g.restore) { Show-In "      $($g.restore.text)" $rc }
+    if ($g.restore -and -not $g.restore_ok) { Show-In "      older than the driver change of $since" $rc }
+    Show-In "  [$(if ($g.backup_ok) { 'x' } else { ' ' })] Backup (optional) $(if ($g.backup) { "$($g.backup.time.ToString('dd-MM-yyyy HH:mm')) on $($g.backup.target)" } else { 'none' })" $bc
+    if ($g.backup -and -not $g.backup_ok) { Show-In "      older than the driver change of $since" $bc }
+    if (-not $open) { Show-In '      Remove and Install stay locked until the restore point is ticked.' Gray }
+    Show ''
+    foreach ($k in $choices.Keys) {
+      if ($k -eq 'A' -and -not $add) { continue }
+      $text = $(if ($k -eq '4' -and $chosen.Count) { "Install $($chosen[0].name)" } else { $choices[$k][0] })
+      if ($choices[$k][3] -and -not $open) { Show-In ("  $k  $text".PadRight(56) + 'locked') DarkGray } else { Show "  $k  $text" }
+    }
     Show '  Q  Close'
     $answer = (Read-Host ($Margin + 'Choose')).Trim().ToUpper()
     if ($answer -eq '') { continue }
     # Q closes the window too: the launcher keeps the console open after the script, so that a stop stays readable.
     if ($answer -eq 'Q') { [Environment]::Exit(0) }
-    if ($choices.Contains($answer) -and $null -eq $choices[$answer][1]) {
+    if (-not $choices.Contains($answer) -or ($answer -eq 'A' -and -not $add)) { Show "  '$answer' is not a choice"; continue }
+    $choice = $choices[$answer]
+    $label = $(if ($answer -eq '4' -and $chosen.Count) { "Install $($chosen[0].name)" } else { $choice[0] })
+    if ($answer -eq 'L') {
+      if (-not $entries.Count) { Show '  the library is empty'; continue }
+      foreach ($e in $entries) { Show "  $($e.letter)  $($e.name)  $($e.version)" }
+      $pick = (Read-Host ($Margin + 'Which one')).Trim().ToUpper()
+      $hit = @($entries | Where-Object { $_.letter -eq $pick })
+      if ($hit.Count) { Set-LibraryValue 'chosen' $hit[0].version; Write-Log "chosen to install: $($hit[0].name) $($hit[0].version)" } else { Show "  '$pick' is not in the library" }
+      continue
+    }
+    if ($choice[3] -and -not $open) { Show '  locked: make a restore point (P) first. It must be newer than the last driver change.'; continue }
+    if ($null -eq $choice[1]) {
       if (-not (Ask-YesNo 'Restart the board now? Save your work first.')) { Show '  no restart'; continue }
       & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /r /t 5 /c 'bc250-windows-driver: restart from the install menu'
       Say-Next 'The board restarts in 5 seconds. Wait about 2 minutes after the start, then open this menu again.'
       Start-Sleep -Seconds 4
       [Environment]::Exit(0)
     }
-    if (-not $choices.Contains($answer)) { Show "  '$answer' is not a choice"; continue }
-    $choice = $choices[$answer]
-    if ($choice[2] -and -not (Ask-YesNo "$($choice[0])? This changes the board.")) { Show '  nothing was changed'; continue }
+    if ($answer -in @('4', '7', '8', '9') -and -not $chosen.Count) { Show '  choose the driver to install first: L'; continue }
+    if ($choice[2] -and -not (Ask-YesNo "$label? This changes the board.")) { Show '  nothing was changed'; continue }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $choice[1]
+    # The chosen version for every step but adding this script's own bundle.
+    if ($answer -ne 'A' -and $chosen.Count) { $arguments += @('-From', $chosen[0].folder) }
     & $shell @arguments
     Show "  exit code $LASTEXITCODE"
   }
 }
 
 switch ($Action) {
-  'status'  { Show-Status }
+  'status'  { Show-Status; Show-Checks }
   # A part that is run by itself ends a repair that was under way: its record would no longer be true.
-  'remove'  { Clear-Repair; Invoke-Remove }
-  'install' { Clear-Repair; Invoke-Install }
-  'finish'  { Clear-Repair; Invoke-Finish }
-  'repair'  { Invoke-Repair }
+  'remove'  { Assert-Safeguards; Clear-Repair; Invoke-Remove }
+  'install' { Assert-Safeguards; Clear-Repair; Invoke-Install }
+  'finish'  {
+    $was = Read-Record
+    Clear-Repair; Invoke-Finish
+    # A second finish of the same driver is no new driver change.
+    if (-not $was -or $was.phase -ne 'finished') { Set-LibraryValue 'last_change' (Get-Date).ToString('o') }
+    Show-Checks; Save-Evidence (Get-TesterName $Bundle)
+  }
+  'repair'  { Assert-Safeguards; Invoke-Repair }
   'menu'    { Show-Menu }
+  'library-add'   { Add-ToLibrary }
+  'restore-point' { New-RestorePoint }
+  'backup'        { Start-Backup }
 }

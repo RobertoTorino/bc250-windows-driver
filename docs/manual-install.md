@@ -91,30 +91,61 @@ Double-click `install.cmd` in the bundle folder. It asks for administrator right
 
 | Choice | What it does |
 | --- | --- |
-| 1 | Status: reads the board and changes nothing |
-| 2 | Removes an earlier driver |
+| 1 | Status: reads the board and changes nothing, then the checks below |
+| L | Chooses the driver to install from the library |
+| P | Makes a restore point |
+| K | Starts a full backup of the board, in a window of its own. It takes about an hour |
+| A | Adds this bundle to the library. Shown only when it is not in it yet |
+| 2 | Removes the running driver |
 | 3 | Restarts the board |
-| 4 | Installs |
+| 4 | Installs the chosen driver |
 | 5 | Restarts the board |
-| 6 | Finishes |
+| 6 | Finishes: your own settings back, then the checks |
 | 7 | Other install: without the state steps |
 | 8 | Other install: carries over the settings of a removed driver |
 | 9 | Repair: installs the driver again from nothing, in 3 parts |
 | Q | Closes the window |
 
-Above the choices, the menu says whether the GPU runs this bundle's driver. Choice 4 stops without a change when
-it does.
+### The driver library
 
-A choice that changes the board asks first. The board restarts only when you choose 3 or 5.
+The menu keeps every driver version it is given in `C:\ProgramData\bc250-windows-driver-library`, one folder per
+version. Remove does not touch it. Choice A copies the bundle into it and checks every file of the copy. The
+library also gets the newest `install.ps1` and `install.cmd`: open the menu from there, because the newest script works
+with every version. The menu lists each version with its tester name, such as 39v8, checks its files, and marks the
+one the GPU runs. A version is Beta until it is approved: an empty file `approved` in its folder says so. Choose the
+driver to install with L.
 
-Take the choices 1 to 6 from top to bottom:
+### Restore point and backup
+
+Choices 2, 4, 7, 8 and 9 change the board. They stay locked until a restore point is newer than the last driver
+change. A full backup of the board (Bare Metal Recovery) newer than that change is optional: it takes about an hour.
+The menu shows both boxes.
+
+The menu ticks the boxes itself, from Windows' restore points and from `wbadmin get versions`. The last driver change
+is the last finish, or before the first one, the time Windows installed the driver's service. P makes a restore
+point. K repeats the last backup to the same drive. The commands `remove`, `install` and `repair` check the same,
+also when you type them.
+
+### The checks after finish
+
+Finish puts your own driver settings back, then reads the board: the driver it runs, each of your own settings, the
+CPU's cores, the display scale and the screen's EDID. Windows keeps a display scale per EDID, so a TV that answers with
+128 bytes in one start and 256 in another is two screens to Windows, each with its own scale. Finish saves the driver's
+log and settings, Windows' warnings since the start and the install's log in the library's `logs` folder, for the
+driver's maker. Your user name and the computer's name are left out.
+
+### The order
+
+Take the choices from top to bottom:
 
 1. Choice 1, to read what is on the board.
-2. Choice 2, then choice 3 to restart the board.
-3. Choice 4, then choice 5. Windows puts the driver on the GPU at that shutdown.
-4. Wait about 2 minutes after the start. Then choice 6.
+2. Choice L to choose the driver. Choice P, and K too when you want a full backup.
+3. Choice 2, then choice 3 to restart the board.
+4. Choice 4, then choice 5. Windows puts the driver on the GPU at that shutdown.
+5. Wait about 2 minutes after the start. Then choice 6, and restart once more: your own settings count from that start.
 
-Choices 7 and 8 take the place of choice 4.
+Choices 7 and 8 take the place of choice 4. A choice that changes the board asks first. The board restarts only when
+you choose 3 or 5.
 
 ## Repair
 
@@ -218,3 +249,45 @@ The script writes both in `C:\ProgramData\bc250-windows-driver`:
 
 - `install.log` holds every line the script showed.
 - `record.json` holds what the install changed, so the remove can put it back.
+
+## CU unlock
+
+`cu-unlock.ps1` switches on the GPU's extra compute units (CUs), with the masks this board passed its test with.
+It is for development, and it is not tested on the board yet. Never use the masks of another board.
+
+It needs:
+
+- a driver built with `patches/0003-cu-unlock.patch`. The script refuses to set the masks on another driver.
+- the board's results file from BC-250 CU Unlock, `bc250-cu-unlock-results-<board>.json`
+- [a restore point](#a-restore-point) and [a backup](#a-backup)
+
+The script is in the bundle's `board` folder, and in `tools\board` in the repository. Run it on the board, in
+PowerShell as an administrator:
+
+1. Read the setting, and what the driver did at its last start. This changes nothing.
+
+    ```
+    powershell -ExecutionPolicy Bypass -File cu-unlock.ps1 status
+    ```
+
+2. Switch the CUs on for the next start only, then restart the board. The start after it has 24 CUs again.
+
+    ```
+    powershell -ExecutionPolicy Bypass -File cu-unlock.ps1 once -Results <results file>
+    ```
+
+3. Switch them on at every start, from the next restart. Do this only after step 2 worked.
+
+    ```
+    powershell -ExecutionPolicy Bypass -File cu-unlock.ps1 install -Results <results file>
+    ```
+
+4. Go back to 24 CUs, from the next restart.
+
+    ```
+    powershell -ExecutionPolicy Bypass -File cu-unlock.ps1 uninstall
+    ```
+
+The script writes only the driver's setting, `CuUnlockMasks` and `CuUnlockOnce`, under
+`HKLM\SYSTEM\CurrentControlSet\Services\bc250kmd\Parameters`. The driver writes the masks to the GPU at the end of
+its start and reads them back. When they differ, it puts the 24 CUs back for that start.

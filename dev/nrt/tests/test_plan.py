@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 
 from conftest import git
 
@@ -41,6 +42,17 @@ def test_after_a_release_the_tag_is_taken_and_only_new_entries_count(checkout):
     release = plan.load_release(checkout)
     assert (release.commits, release.something, release.next_version) == (1, True, "0.7.216.117-bc250.2")
     assert release.entries == ["Changelog: 15-12-2026 10:00:00\n\nFixed. A second thing."]
+
+
+def test_the_local_checks_cover_every_job_of_ci():
+    script = (plan.CHECKOUT / plan.DRAFT_SCRIPT).read_text(encoding="utf-8")
+    ci = (plan.CHECKOUT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    here = {"rules": "check_repo.py", "tests": "'pytest'", "scripts": "check-scripts.ps1", "patches": "-PatchesOnly",
+            "wiki": "'mkdocs', 'build', '--strict'"}
+    jobs = re.findall(r"(?m)^  ([a-z]+):$", ci.partition("\njobs:\n")[2])
+    assert jobs == list(here)
+    for job, command in here.items():
+        assert command in script, job
 
 
 def test_tags_sort_by_their_numbers(checkout):

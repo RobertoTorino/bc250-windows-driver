@@ -86,6 +86,11 @@ The patches in `patches` take the following out of the kernel driver:
 
 Every start counts as confirmed.
 
+One patch adds a [CU unlock](manual-install.md#cu-unlock) for development. It is off until you set it.
+
+One patch reads the second part of the screen's data again when that read fails. Windows then keeps knowing the screen
+under one name, with one display scale. One patch makes the driver's log 8 times longer, 8192 lines.
+
 [Build](build.md){ .md-button }
 </div>
 ![Placeholder for a picture of the build](images/placeholder-picture.svg){ .home-split__picture }

@@ -1,6 +1,6 @@
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.117-tester.39v5.
+Changes to the kernel driver of D-Ogi/amdgpu-wddm, tag v0.7.216.122-tester.39v10.
 They take out the boot-loop guard, the desktop path closure, the clock closure and the graphics core fallback.
 Every start counts as confirmed.
 
@@ -26,9 +26,9 @@ diff --git a/driver/kmd/dpm.c b/driver/kmd/dpm.c
 index 7c76ed0..64e430c 100644
 --- a/driver/kmd/dpm.c
 +++ b/driver/kmd/dpm.c
-@@ -898,8 +898,8 @@ static void DpmGiveUp(BC250_DEVICE* Device, BC250_DPM_STATE* S, DPM_TICK* T)
-     (void)DpmApply(Device, S, T, BC250_DPM_FLOOR_LEVEL, "giving up");
-     S->GaveUp = TRUE;
+@@ -918,8 +918,8 @@ static void DpmGiveUp(BC250_DEVICE* Device, BC250_DPM_STATE* S, DPM_TICK* T)
+     InterlockedExchange(&Device->Smu.WideUv, 0);
+     InterlockedExchange(&S->PowerCapActiveW, 0);
      InterlockedExchange(&Device->Smu.GovernorActive, 0);
 -    PersistFallback(BC250_DPM_REASON_SMU_ERROR);
 -    GuardLog("dpm: GAVE UP after %lu failed transitions in a row; DpmMode = 0 written, clock left at %lu MHz",

@@ -47,7 +47,8 @@ The installer takes these options:
 The installer copies nothing. The menu entry starts the app of the checkout you installed it from.
 
 It needs Git for Windows, PowerShell 7 and the GitHub CLI `gh`, signed in. The command log and the settings are in
-`%LOCALAPPDATA%\bc250-windows-driver\gpu-driver-release-tool`.
+`%LOCALAPPDATA%\bc250-windows-driver\gpu-driver-release-tool`. A new run starts with Commit, which deletes the logs of
+the runs before.
 
 ## License
 

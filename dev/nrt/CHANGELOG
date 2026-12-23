@@ -1,3 +1,12 @@
+Changelog: 15-12-2026 22:29:32
+
+Added. Commit starts a new run and deletes the command logs of the runs before, once you confirm it. Opening the tool deletes nothing, so the log of a failed run stays until the next Commit.
+
+Changelog: 15-12-2026 22:03:14
+
+Fixed. The tool stopped following CI as soon as GitHub answered, and showed an error box. It called `check_times`, which came along from Nexus Release Tool without the function itself. The call is gone, so Start release follows when CI passes. A test gives the window GitHub's answers.
+Added. The checks before a push build the wiki too, with `mkdocs build --strict`, as CI does. When the wiki's font plugin trips over its own downloads, which it can on Windows with an empty cache, the wiki is built again. A test checks that the checks cover every job of CI.
+
 Changelog: 15-12-2026 02:04:26
 
 Added. GPU Driver Release Tool, a release of bc250-windows-driver as numbered steps, ported from the bc250-windows suite's Nexus Release Tool. It keeps Nexus Release Tool's icons and takes the wiki's colors.

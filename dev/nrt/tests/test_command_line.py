@@ -27,6 +27,20 @@ def test_python3_runs_the_tools_own_python(tmp_path):
     assert shim.startswith("#!/bin/sh\nexec ") and "\r" not in shim
 
 
+def test_clear_logs_deletes_the_tools_own_logs_only(qapp, tmp_path):
+    logs = tmp_path / "commands"
+    logs.mkdir()
+    for name in ("commands-2026-12-14.log", "commands-2026-12-15.log", "notes.txt"):
+        (logs / name).write_text("x", encoding="utf-8")
+    line = command_line.CommandLine(tmp_path, bash="", log_dir=logs)
+    line.clear_logs()
+    assert [p.name for p in logs.iterdir()] == ["notes.txt"]
+    line.shutdown()
+    without = command_line.CommandLine(tmp_path, bash="", log_dir=tmp_path / "none")
+    without.clear_logs()                        # no folder yet: nothing to delete
+    without.shutdown()
+
+
 def test_the_line_runs_nothing_without_bash(qapp, tmp_path):
     line = command_line.CommandLine(tmp_path, bash="")
     assert not line.run_now("git status")

@@ -264,7 +264,8 @@ def patched_files():
 
 
 def try_patches(commit, runner=run):
-    """(apply, words): build.ps1 -PatchesOnly against another commit of upstream's."""
+    """(apply, words): build.ps1 -PatchesOnly against another commit of upstream's. apply is False only when a patch
+    does not apply, and None when the check itself failed, such as on the download or on unpacking."""
     if not shutil.which("pwsh"):
         return None, "not tried: PowerShell 7 is not there"
     said = runner(["pwsh", "-NoProfile", "-File", str(ROOT / "build.ps1"), "-PatchesOnly", "-TryCommit", commit])
@@ -272,8 +273,11 @@ def try_patches(commit, runner=run):
         return None, "not tried: build.ps1 did not start"
     if said.returncode == 0:
         return True, "every patch still applies"
-    failed = re.search(r"(\S+\.patch) does not apply", said.stdout + said.stderr)
-    return False, f"{failed.group(1)} does not apply anymore" if failed else "the patches do not apply anymore"
+    said_plain = re.sub(r"\x1b\[[0-9;]*m", "", said.stdout + said.stderr)     # PowerShell colors its errors
+    failed = re.search(r"([\w.-]+\.patch) does not apply", said_plain)
+    if failed:
+        return False, f"{failed.group(1)} does not apply anymore"
+    return None, "not known: build.ps1 stopped before it could tell"
 
 
 def upstream(deps, get=fetch, patches=try_patches):
