@@ -65,7 +65,7 @@ def test_only_the_patches_are_polyforms():
     assert check_repo.spdx_of("build.ps1") == check_repo.GPL == check_repo.spdx_of("install.ps1")
     assert check_repo.spdx_of("build.cmd") == check_repo.GPL == check_repo.spdx_of("install.cmd")
     build = (ROOT / "build.ps1").read_text(encoding="utf-8")
-    for tool in ("cu-unlock.ps1", "footprint.ps1", "refresh-test.ps1", "restart-log.ps1"):
+    for tool in ("capture.ps1", "cu-unlock.ps1", "footprint.ps1", "refresh-test.ps1", "restart-log.ps1"):
         assert f"'{tool}'" in build                                                    # the bundle carries it
         assert check_repo.spdx_of(f"tools/board/{tool}") == check_repo.GPL
     assert check_repo.spdx_of("tools/board/freeze-watch.ps1") == check_repo.GPL

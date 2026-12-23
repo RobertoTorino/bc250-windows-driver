@@ -262,7 +262,7 @@ Copy-Item (Join-Path $PSScriptRoot 'install.ps1') $Bundle
 Copy-Item (Join-Path $PSScriptRoot 'install.cmd') $Bundle
 # Our scripts for tests on the board, in a folder of their own: the install copies only the driver's tools.
 New-Item -ItemType Directory -Force (Join-Path $Bundle 'board') | Out-Null
-foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1', 'cu-unlock.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
+foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1', 'capture.ps1', 'cu-unlock.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
 "sbl: the Secure Boot loader, for a board whose BIOS has no Secure Boot"
 # Built on Linux with gnu-efi and committed as a prebuilt binary with its checksum, the way the board files are
 # kept. This build only checks it against its checksum and carries it to the board; it does not rebuild it, and it

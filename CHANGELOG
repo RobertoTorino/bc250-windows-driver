@@ -1,3 +1,7 @@
+Changelog: 23-12-2026 19:31:18
+
+Added. `tools/board/capture.ps1` saves the board's state in a folder of its own: test signing, Secure Boot, the firmware's variables, the code integrity policies, the files on the EFI partition, Windows' events, the driver and the installed programs. Run it before and after each step of a test on the board. It changes nothing on the board, and the bundle carries it in its `board` folder.
+
 Changelog: 23-12-2026 19:13:00
 
 Breaking. The install menu has a line for the restart after the finish: choice 7. Every restart now has a line of its own, so the menu can be followed from top to bottom. The two other installs moved to 8 and 9, and the repair to 10.

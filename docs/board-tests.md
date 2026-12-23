@@ -5,7 +5,7 @@
 # Board tests
 
 A test that freezes the board or stops a start leaves little behind by itself.
-Four scripts keep a record, bring the picture back, or prove what `remove` leaves. None of them is part of the
+Five scripts keep a record, bring the picture back, or prove what `remove` leaves. None of them is part of the
 install.
 
 | Script | Where it is | Where it runs |
@@ -14,6 +14,7 @@ install.
 | `restart-log.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
 | `refresh-test.ps1` | the bundle's `board` folder | the board, over SSH from another PC |
 | `footprint.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
+| `capture.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
 
 ## Watch the board from another PC
 
@@ -126,3 +127,39 @@ one picture and not in the other, in `footprint-before-after.txt`. Windows chang
 pictures, such as its own logs and caches. Every other line is something the install left behind.
 
 A picture holds the whole registry, with the names and settings of the board. Read it before you share it.
+
+## Capture the board's state at each step
+
+A test with several steps needs a record of each step, also of a step that failed.
+`capture.ps1` saves what the board says in a folder of its own. It changes nothing on the board.
+
+Run it before the first step and after each step, in an administrator PowerShell, in the bundle's `board` folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File capture.ps1 before
+powershell -ExecutionPolicy Bypass -File capture.ps1 after-step-1
+```
+
+Each run writes a folder `<time>-<name>` in `C:\bc250\capture`. Three switches change a run:
+
+- With `-Folder`, the folders go to another place.
+- With `-Hours`, the script reads the event logs further back than its 24 hours.
+- With `-Reset`, it also copies the logs that Reset this PC leaves behind.
+
+A capture holds:
+
+| File | What it holds |
+| --- | --- |
+| `summary.txt` | the main readings, and the list of what was not read |
+| `firmware-variables.txt`, `start-log.txt` | the Secure Boot variables and what sbl wrote at this start |
+| `bcdedit-*.txt` | Windows' boot configuration and the firmware's boot entries |
+| `citool-policies.txt`, `policy-and-efi-files.txt` | the code integrity policies, and the files on the EFI partition with their SHA-256 |
+| `events-*.txt` and `.evtx` | the events of code integrity, of the system and of the start |
+| `display.txt`, `driver-*.txt`, `certificates.txt` | the GPU, the driver with its log, the driver packages and our certificates |
+| `programs.txt`, `tasks-and-services.txt` | the installed programs, the scheduled tasks and the services |
+| `capture.json` | the list of every file |
+
+A reading that fails is written down with its reason, and the capture goes on.
+The script reads the EFI partition by its volume name, so the partition gets no drive letter.
+
+A capture holds names and settings of the board. Read it before you share it.
