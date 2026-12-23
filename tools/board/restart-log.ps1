@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Saves the GPU driver's log at every restart and shutdown, and once after every start. The driver keeps its log in
 # memory only, so a start loses the lines of the run before it. A scheduled task, "bc250 restart log", runs as SYSTEM:
 #   - when Windows logs event 1074 (a program or a person asked for a restart or shutdown), right at its start

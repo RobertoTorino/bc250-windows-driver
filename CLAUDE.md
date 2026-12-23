@@ -43,11 +43,12 @@
 14. The install puts the driver's tools in `C:\Program Files\amdgpu-wddm\tools`.
 15. The install starts from clean settings, or it says what it carries over.
 16. The remove never depends on a removal record of upstream's.
-17. The driver's build and its bundle are under the PolyForm Noncommercial License 1.0.0, upstream's license. These are
-    the patches, `build.ps1`, `install.ps1`, their `.cmd` files and the board tools the bundle carries. Every other file
-    is our own, under GPL-3.0-or-later.
+17. The PolyForm Noncommercial License 1.0.0, upstream's license, covers upstream's own files and the patches. A patch
+    holds lines of upstream's source. Every other file is our own, under GPL-3.0-or-later: `build.ps1`, `install.ps1`,
+    their `.cmd` files, the board tools and sbl, the folder `bc250-sbl`. They keep that license when the bundle
+    carries them, and the bundle carries the GPL's text.
 18. Every file opens with the SPDX line of its license, in the comment of its format:
-    `PolyForm-Noncommercial-1.0.0` or `GPL-3.0-or-later`. `POLYFORM` in `tools/check_repo.py` lists the PolyForm files.
+    `PolyForm-Noncommercial-1.0.0` for a patch, `GPL-3.0-or-later` for every other file.
 19. Upstream's two `Required Notice:` lines travel with every copy of any part of upstream's software.
 20. The AMD firmware files are never committed. The build or the install downloads them from linux-firmware at a
     pinned commit and checks each SHA-256.

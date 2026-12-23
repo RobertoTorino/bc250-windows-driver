@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the BC-250's kernel driver bc250kmd.sys from upstream's source (D-Ogi/amdgpu-wddm) with the patches in
 # the folder "patches". Nothing of upstream's source is in this repository: the script downloads it at the pinned
 # commit. Run in PowerShell 7:
@@ -7,7 +7,7 @@
 #       links with upstream's own build script. Then it makes the driver package: upstream's payload\kmd from the
 #       release zip of the same tag, with our bc250kmd.sys and the eight AMD firmware files, a new catalog and the
 #       signature of the certificate "BC-250 driver test signing" in this user's certificate store. Last it makes
-#       the bundle, the folder that goes to the board: the package, the certificate, install.ps1 and the tools.
+#       the bundle, the folder that goes to the board: the package, the certificate, install.ps1, the tools and the Secure Boot loader bc250-sbl.efi.
 #   pwsh -File build.ps1 -Flavour lab
 #       the same build with upstream's raw test commands in the kernel driver and in bc250kmd_cli.exe, for the
 #       driver's developer. It has a folder and a version of its own, and leaves the normal build as it is. The
@@ -39,7 +39,7 @@ if ($TryCommit) {
 }
 # Our version: upstream's four numbers, so that every part of the package agrees on them, with our own label.
 # Build counts our builds of this pin.
-$Build = 1
+$Build = 2
 $Lab = $Flavour -eq 'lab'
 $Version = ($UpstreamVersion -split '-')[0] + "-bc250.$Build" + $(if ($Lab) { '.lab' })
 $DeviceLabel = 'bc250-windows-driver'
@@ -263,6 +263,23 @@ Copy-Item (Join-Path $PSScriptRoot 'install.cmd') $Bundle
 # Our scripts for tests on the board, in a folder of their own: the install copies only the driver's tools.
 New-Item -ItemType Directory -Force (Join-Path $Bundle 'board') | Out-Null
 foreach ($s in 'restart-log.ps1', 'refresh-test.ps1', 'footprint.ps1', 'cu-unlock.ps1') { Copy-Item (Join-Path $PSScriptRoot "tools\board\$s") (Join-Path $Bundle 'board') }
+"sbl: the Secure Boot loader, for a board whose BIOS has no Secure Boot"
+# Built on Linux with gnu-efi and committed as a prebuilt binary with its checksum, the way the board files are
+# kept. This build only checks it against its checksum and carries it to the board; it does not rebuild it, and it
+# does not run its install: setting up Secure Boot with it is a separate, deliberate board step.
+$SblSrc = Join-Path $PSScriptRoot 'bc250-sbl\board'
+if (-not (Test-Path $SblSrc)) { throw "no bc250-sbl\board folder: the Secure Boot loader is missing" }
+$sblEfi = Join-Path $SblSrc 'bc250-sbl.efi'; $sblSumFile = Join-Path $SblSrc 'bc250-sbl.efi.sha256'
+if (-not (Test-Path $sblEfi) -or -not (Test-Path $sblSumFile)) { throw "bc250-sbl\board holds no bc250-sbl.efi and its .sha256" }
+$sblWant = ((Get-Content $sblSumFile | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -First 1) -split '\s+')[0]
+$sblHave = (Get-FileHash $sblEfi -Algorithm SHA256).Hash
+if ($sblHave -ine $sblWant) { throw "bc250-sbl.efi is $sblHave, its .sha256 says $sblWant" }
+$Sbl = Join-Path $Bundle 'sbl'
+New-Item -ItemType Directory -Force $Sbl | Out-Null
+Copy-Item (Join-Path $SblSrc '*') $Sbl -Recurse
+# Our own files in the bundle are under the GPL: its text goes with them, beside upstream's LICENSE.md.
+Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $Bundle
+"  bc250-sbl.efi SHA-256 $sblHave, with its install and verify scripts"
 $files = "amdgpu-wddm-tester-$UpstreamVersion/files/"
 $tools = 'bc250kmd_cli.exe', 'bc250control.dll', 'vulkaninfo.exe', 'amdgpu-state-installer.exe'
 $z = [IO.Compression.ZipFile]::OpenRead($ReleaseZip)
@@ -307,7 +324,7 @@ if ($loader[0].Name -ne "VulkanRT-X64-$loaderVersion-Installer.exe") { throw "$(
 # INF gives the driver, which the state worker must be told.
 if ($inf -notmatch '(?m)^PackageProductVersion = "([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"') { throw 'bc250kmd.inf: no PackageProductVersion' }
 $product = $Matches[1]
-$list = foreach ($f in Get-ChildItem $Bundle -Recurse -File | Where-Object { $_.Name -ne 'install.ps1' } | Sort-Object FullName) {
+$list = foreach ($f in Get-ChildItem $Bundle -Recurse -File | Where-Object { $_.FullName -ine (Join-Path $Bundle 'install.ps1') } | Sort-Object FullName) {
   [ordered]@{ path = $f.FullName.Substring($Bundle.Length + 1).Replace('\', '/'); sha256 = (Get-FileHash $f.FullName -Algorithm SHA256).Hash; size = $f.Length }
 }
 $record = [ordered]@{ schema = 1; version = $Version; upstream_tag = $Tag; upstream_commit = $Commit; product_version = $product

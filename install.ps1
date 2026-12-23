@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Installs and removes the BC-250's GPU driver of bc250-windows-driver. It runs on a BC-250 only, as an
 # administrator, from the bundle folder that build.ps1 makes. It never runs upstream's installer or uninstaller.
 #

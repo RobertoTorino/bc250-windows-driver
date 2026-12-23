@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The CU unlock with this board's own masks, for a driver built with patches\0003-cu-unlock.patch. It does what
 # bc250-cu-unlock.sh of bc250-bazzite does on Linux. This script only writes the driver's setting: the driver itself
 # writes the masks to the GPU, at the end of its next start. Nothing changes on the running desktop.

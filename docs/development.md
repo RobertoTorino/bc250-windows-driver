@@ -36,11 +36,11 @@ tools/tests/                  the tests of the license, the disclaimer and the P
 dev/                          the development apps, each in a folder of its own
 dev/dash/                     GPU Driver Dashboard, which starts the development apps
 dev/nrt/                      GPU Driver Release Tool, a release as numbered steps
-LICENSE.md                    the PolyForm Noncommercial License's text, for the driver's build and its bundle
+LICENSE.md                    the PolyForm Noncommercial License's text, for upstream's files and the patches
 LICENSE                       the GPL's text, for our own files
 docs/ mkdocs.yml              this wiki (MkDocs Material)
 docs/stylesheets/wiki.css     the wiki's design, with every color named at the top
-docs/images/                  the wiki's icons and pictures, which are placeholders for now
+docs/images/                  the project's icon, and the wiki's placeholders for the other icons and pictures
 .github/workflows/            CI and the wiki's publication
 CHANGELOG                     every change, newest first
 CLAUDE.md                     the project's rules
@@ -94,7 +94,7 @@ When you close the dashboard while a tool runs, it asks first. Closing then stop
 
 The window has the design of the bc250-windows suite's Nexus Dashboard, in this wiki's colors.
 The colors are in `tools/dashboard/theme.py`, by their names in `docs/stylesheets/wiki.css`.
-Each tile shows the wiki's placeholder icon, `docs/images/placeholder-icon.svg`.
+Each tile shows the project's icon, `docs/images/gpu-driver.webp`.
 
 `python -m dashboard --list`, run in the folder `tools`, opens no window.
 It lists the tiles with their commands, and checks that every file a tile names is there. It needs no PyQt6.
@@ -258,11 +258,14 @@ The home page is `docs/index.md`, in full-width sections on the template `tools/
 That template also holds the home page's footer, with its links.
 `tools/mkdocs/overrides/partials/header.html` is the header of every page.
 
-The icons and pictures are placeholders, in `docs/images`:
+The project's icon is in `docs/images`, in three sizes. The other icons and pictures are placeholders:
 
 | File | Where it shows |
 | --- | --- |
-| `placeholder-icon.svg` | the header, the browser's tab, the top of each page, the home page |
+| `gpu-driver.webp`, 512 pixels | the home page, the dashboard's tiles and its window |
+| `gpu-driver-256.webp` | the header |
+| `gpu-driver-48.png` | the browser's tab |
+| `placeholder-icon.svg` | the top of each page |
 | `placeholder-picture.svg` | the home page's pictures |
 
 To put a real picture in, add its file to `docs/images` and name it where the placeholder is named.

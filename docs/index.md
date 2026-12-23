@@ -3,7 +3,7 @@
 <section class="home-hero" markdown>
 <div class="home-hero__pictures" markdown>
 ![Placeholder for a picture of the board](images/placeholder-picture.svg){ .home-hero__board }
-![Placeholder for a second picture](images/placeholder-icon.svg){ .home-hero__second }
+![The project's icon: a graphics card with an arrow that points at its chip](images/gpu-driver.webp){ .home-hero__second }
 </div>
 <div class="home-hero__text" markdown>
 # bc250-windows-driver { .home-hero__lead }
@@ -149,12 +149,12 @@ Most that is left out of upstream's release has safe alternatives in the bc-250-
 
 ## License
 
-The driver's build and its bundle are under the PolyForm Noncommercial License 1.0.0, upstream's license. These are
-the patches, `build.ps1`, `install.ps1` and the board tools in the bundle. The text is in `LICENSE.md` in the
-repository.
+Upstream's files are under the PolyForm Noncommercial License 1.0.0, upstream's license. So are the patches, which
+hold lines of upstream's source, and the driver that the build makes. The text is in `LICENSE.md` in the repository.
 
-Our own files are under GPL-3.0-or-later: the tools, the dashboard, the tests and the wiki. The text is in `LICENSE`
-in the repository.
+Our own files are under GPL-3.0-or-later: the build, the install, the tools, the dashboard, the tests, the wiki and
+sbl. That is the board's program that runs before Windows, in the folder `bc250-sbl`. The bundle carries some of our
+files, and they keep this license. The text is in `LICENSE` in the repository.
 
 This project is not upstream's. Its builds are not releases of D-Ogi/amdgpu-wddm.
 

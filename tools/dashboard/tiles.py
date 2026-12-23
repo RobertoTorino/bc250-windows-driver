@@ -100,7 +100,7 @@ def shown(tile: Tile) -> str:
 
 
 def icon_path(tile: Tile) -> Path:
-    """A tile's icon: the placeholder, for every tile."""
+    """A tile's icon: the project's icon, for every tile."""
     return ICON
 
 

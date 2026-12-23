@@ -72,6 +72,14 @@ def svg_pixmap(path, side: int = 368) -> QPixmap:
     return pixmap
 
 
+def icon_pixmap(path, side: int = 368) -> QPixmap:
+    """A tile's icon, large, so a tile scales it down smoothly: an SVG is drawn, any other picture is read."""
+    if str(path).lower().endswith(".svg"):
+        return svg_pixmap(path, side)
+    return QPixmap(str(path)).scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation)
+
+
 def _glyph(lines: list[tuple[float, float, float, float]]) -> QIcon:
     """A minimize or close glyph: bold lines on a 64 x 64 grid, drawn at 256 px in the wiki's text color."""
     pixmap = QPixmap(256, 256)

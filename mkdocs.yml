@@ -17,8 +17,8 @@ hooks:
 theme:
   name: material
   custom_dir: tools/mkdocs/overrides
-  logo: images/placeholder-icon.svg       # a placeholder, until the project has its icon
-  favicon: images/placeholder-icon.svg
+  logo: images/gpu-driver-256.webp        # the project's icon; the tab takes a PNG, which every browser reads
+  favicon: images/gpu-driver-48.png
   font:
     text: Inter
     code: JetBrains Mono

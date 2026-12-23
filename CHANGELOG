@@ -1,3 +1,27 @@
+Changelog: 23-12-2026 18:27:52
+
+Added. Build 2 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 2, so the next release is `v0.7.216.122-bc250.2`.
+
+Changelog: 23-12-2026 18:24:04
+
+Added. The project has its icon: a graphics card with an arrow that points at its chip. The wiki's header, the browser's tab and the home page show it. So do the tiles and the window of Windows Driver Dashboard.
+
+Added. The icon is in `docs/images` in three sizes: `gpu-driver.webp`, `gpu-driver-256.webp` and `gpu-driver-48.png` for the browser's tab. The icon at the top of each wiki page stays a placeholder.
+
+Changelog: 23-12-2026 17:57:26
+
+Added. The folder `bc250-sbl` holds sbl, the board's own program that runs before Windows starts. It gives the CPU its power states. It can also unlock the 8 cores and set the video memory.
+
+Added. sbl can answer Secure Boot on a BIOS that has none. Windows then loads the driver with test mode off, when its policy allows the driver's certificate. This part is not tested on a board yet.
+
+Added. The build puts sbl in the bundle, in the folder `sbl`: the program, its checksum, and its install and verify scripts. It checks the program against its checksum first. The driver's install does not install sbl.
+
+Added. Rule 17 in `CLAUDE.md` names sbl as our own work, under GPL-3.0-or-later. The bundle carries it, and its license stays the same.
+
+Added. The bundle carries the GPL's text as `LICENSE`, beside upstream's `LICENSE.md`. The README and the wiki's home page name sbl among our own files.
+
+Fixed. Our own files are under GPL-3.0-or-later: `build.ps1`, `install.ps1`, their `.cmd` files and the four board tools. They carried upstream's license by mistake. The patches keep upstream's license, because they hold lines of upstream's source. Rules 17 and 18, the README, the wiki, the release notes and the rules check say so.
+
 Changelog: 23-12-2026 16:54:34
 
 Fixed. A sentence on Install by hand, under The checks after finish, was 32 words long. The writing rules allow 30, so it is two sentences now.

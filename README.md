@@ -38,11 +38,12 @@ How to install it: [Install in the wiki](https://robertotorino.github.io/bc250-w
 
 ## License
 
-The driver's build and its bundle are under the PolyForm Noncommercial License 1.0.0, upstream's license. These are
-the patches, `build.ps1`, `install.ps1` and the board tools in the bundle. The text is in [LICENSE.md](LICENSE.md).
+Upstream's files are under the PolyForm Noncommercial License 1.0.0, upstream's license. So are the patches, which
+hold lines of upstream's source, and the driver that the build makes. The text is in [LICENSE.md](LICENSE.md).
 
-Our own files are under GPL-3.0-or-later: the tools, the dashboard, the tests and the wiki. The text is in
-[LICENSE](LICENSE).
+Our own files are under GPL-3.0-or-later: the build, the install, the tools, the dashboard, the tests, the wiki and
+sbl. That is the board's program that runs before Windows, in the folder `bc250-sbl`. The bundle carries some of our
+files, and they keep this license. The text is in [LICENSE](LICENSE).
 
 This project is not upstream's. Its builds are not releases of D-Ogi/amdgpu-wddm.
 

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+build/
+# a board's own ACPI tables: test input, never committed (see README)
+test/board/
+# test fixtures copied from a real machine (Windows boot files): test input, never committed
+test/fixtures/

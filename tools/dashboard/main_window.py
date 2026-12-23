@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, 
 from . import APP_NAME, REPO
 from .bigview import (GAP, HEADER_GAP, HINT_FONT, KEYS_FONT, MARGIN, MARGIN_BOTTOM, MARGIN_TOP, OUTPUT_H, ROW_GAP,
                       RULE_STYLE, TILE_W, TITLE_FONT, BigTile, InfoButton, Pill, SymbolButton, close_glyph,
-                      minimize_glyph, scale_for, svg_pixmap, tab_style)
+                      icon_pixmap, minimize_glyph, scale_for, tab_style)
 from .theme import DIM, TEXT
 from .tiles import GROUPS, HINTS, PYTHON, TILES, Tile, icon_path, shown
 
@@ -172,7 +172,7 @@ class MainWindow(QMainWindow):
         self._tab_changed(0)
 
     def _tile(self, tile: Tile) -> BigTile:
-        found = BigTile(tile.title, svg_pixmap(icon_path(tile)), tile, tile.text)
+        found = BigTile(tile.title, icon_pixmap(icon_path(tile)), tile, tile.text)
         found.setToolTip(f"{tile.text}\n{shown(tile)}")
         found.clicked.connect(lambda _=False, t=tile: self.click(t))
         found.installEventFilter(self)

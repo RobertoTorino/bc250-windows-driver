@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tries to bring back a black screen by switching the refresh rate for a few seconds and back, the way Bazzite's
 # BC-250 CEC Manager restarts the picture. A new mode makes the GPU driver set up the DisplayPort link again.
 # Run it over SSH from another PC when the board started without a picture:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The two licenses: PolyForm Noncommercial for the driver's build and its bundle, GPL-3.0-or-later for our own files.
+"""The two licenses: PolyForm Noncommercial for upstream's files and the patches, GPL-3.0-or-later for our own files.
 Both texts are in the repository, every text file opens with the SPDX line of its own license, upstream's two Required
 Notice lines travel with the files that must carry them, and no third license is named."""
 import importlib.util
@@ -58,15 +58,19 @@ def test_every_file_names_its_own_license():
             assert found.rstrip("`'\",.") == own, f"{name}: {found}"
 
 
-def test_the_driver_build_and_its_bundle_are_polyforms():
-    """The build, the install and the board tools the bundle carries, and the patches: upstream's license."""
-    assert check_repo.spdx_of("build.ps1") == check_repo.SPDX == check_repo.spdx_of("install.ps1")
+def test_only_the_patches_are_polyforms():
+    """A patch holds lines of upstream's source: upstream's license. The build, the install, the board tools and sbl are
+    our own, also when the bundle carries them: the GPL. The bundle carries the GPL's text for them."""
     assert check_repo.spdx_of("patches/0001-no-safeguards.patch") == check_repo.SPDX
-    for tool in ("footprint.ps1", "refresh-test.ps1", "restart-log.ps1"):
-        assert f"'{tool}'" in (ROOT / "build.ps1").read_text(encoding="utf-8")         # the bundle carries it
-        assert check_repo.spdx_of(f"tools/board/{tool}") == check_repo.SPDX
-    assert check_repo.spdx_of("tools/board/freeze-watch.ps1") == check_repo.GPL       # not in the bundle
-    assert check_repo.spdx_of("tools/dashboard/main_window.py") == check_repo.GPL
+    assert check_repo.spdx_of("build.ps1") == check_repo.GPL == check_repo.spdx_of("install.ps1")
+    assert check_repo.spdx_of("build.cmd") == check_repo.GPL == check_repo.spdx_of("install.cmd")
+    build = (ROOT / "build.ps1").read_text(encoding="utf-8")
+    for tool in ("cu-unlock.ps1", "footprint.ps1", "refresh-test.ps1", "restart-log.ps1"):
+        assert f"'{tool}'" in build                                                    # the bundle carries it
+        assert check_repo.spdx_of(f"tools/board/{tool}") == check_repo.GPL
+    assert check_repo.spdx_of("tools/board/freeze-watch.ps1") == check_repo.GPL
+    assert check_repo.spdx_of("bc250-sbl/src/main.c") == check_repo.GPL
+    assert "Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $Bundle" in build
 
 
 def test_the_readme_and_the_home_page_name_both_licenses_and_carry_the_notices():

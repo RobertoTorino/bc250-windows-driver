@@ -11,5 +11,5 @@ from pathlib import Path
 APP_NAME = "Windows Driver Dashboard"
 PACKAGE = Path(__file__).resolve().parent
 REPO = PACKAGE.parents[1]
-# The icon of every tile and of the window: the wiki's placeholder
-ICON = REPO / "docs" / "images" / "placeholder-icon.svg"
+# The icon of every tile and of the window: the project's icon, as the wiki's home page shows it
+ICON = REPO / "docs" / "images" / "gpu-driver.webp"

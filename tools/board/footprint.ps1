@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Takes a picture of everything on the board where a driver install can leave something, and compares two pictures.
 # Take one before an install and one after the remove: the comparison shows every file, key, value, task, service,
 # certificate, setting and driver package that differs. That is the proof that remove leaves nothing behind.

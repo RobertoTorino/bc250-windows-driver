@@ -34,10 +34,19 @@ def test_the_tiles_cover_the_builds_menu():
         assert any(part in command for command in commands), part
 
 
-def test_a_tile_has_a_title_once_and_the_wikis_placeholder_icon():
+def test_a_tile_has_a_title_once_and_the_projects_icon():
     assert len(TITLES) == 16 and len(set(TITLES)) == len(TITLES)
-    assert {tiles.icon_path(tile) for tile in tiles.TILES} == {ROOT / "docs" / "images" / "placeholder-icon.svg"}
+    assert {tiles.icon_path(tile) for tile in tiles.TILES} == {ROOT / "docs" / "images" / "gpu-driver.webp"}
     assert tiles.ICON.is_file()
+
+
+def test_the_wiki_shows_the_projects_icon_in_its_header_its_tab_and_its_home_page():
+    """The header's icon is a WebP, the tab's a PNG that every browser reads. Each file the wiki names is there."""
+    config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "  logo: images/gpu-driver-256.webp" in config and "  favicon: images/gpu-driver-48.png" in config
+    assert "(images/gpu-driver.webp){ .home-hero__second }" in (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
+    for name in ("gpu-driver.webp", "gpu-driver-256.webp", "gpu-driver-48.png"):
+        assert (ROOT / "docs" / "images" / name).is_file(), name
 
 
 def test_every_tab_has_its_hint():

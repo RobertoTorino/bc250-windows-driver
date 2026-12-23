@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the repository against its own rules (CLAUDE.md). It reads files and changes nothing:
     python tools/check_repo.py
-- every text file opens with the SPDX line of its license (rules 17 and 18): PolyForm for the driver's build and its
-  bundle, GPL-3.0-or-later for the rest. CHANGELOG and the two license texts are excepted
+- every text file opens with the SPDX line of its license (rules 17 and 18): PolyForm for a patch, GPL-3.0-or-later
+  for the rest. CHANGELOG and the two license texts are excepted
 - every text file is LF (rule 25); a patch is excepted, since it carries the line endings of the file it changes
 - upstream's two Required Notice lines are in each file that must carry them (rule 19)
 - CHANGELOG has the form of rule 24
@@ -18,10 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SPDX = "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0"     # upstream's license
 GPL = "SPDX-License-Identifier: GPL-3.0-or-later"                  # our own files
-# The driver's build and the files its bundle carries: under upstream's license. The patches are too.
-POLYFORM = ("build.ps1", "build.cmd", "install.ps1", "install.cmd", "tools/board/cu-unlock.ps1",
-            "tools/board/footprint.ps1",
-            "tools/board/refresh-test.ps1", "tools/board/restart-log.ps1")
+# A patch holds lines of upstream's source, so it is under upstream's license. Every other file is our own.
 NOTICES = (
     "Required Notice: Copyright (c) 2026 D-Ogi. Licensed under the PolyForm Noncommercial License 1.0.0 "
     "(https://polyformproject.org/licenses/noncommercial/1.0.0).",
@@ -49,8 +46,8 @@ def files():
 
 
 def spdx_of(name):
-    """The SPDX line a file opens with: PolyForm for the driver's build, its bundle and the patches, else the GPL."""
-    return SPDX if name in POLYFORM or name.lower().endswith(".patch") else GPL
+    """The SPDX line a file opens with: PolyForm for a patch, else the GPL."""
+    return SPDX if name.lower().endswith(".patch") else GPL
 
 
 def check_changelog(text):
@@ -100,7 +97,7 @@ def main():
             for notice in NOTICES:
                 if notice not in text.replace("\r", ""):
                     problems.append(f"{name}: misses the line '{notice[:60]}...'")
-    for name in POLYFORM + NO_SPDX[1:]:
+    for name in NO_SPDX[1:]:
         if name not in names:
             problems.append(f"{name}: the file is gone, and the license check names it")
     for name in NOTICE_FILES:
