@@ -120,6 +120,18 @@ def test_the_restore_point_is_made_under_that_name(tmp_path):
     assert f"  made: {made}" in done.stdout
 
 
+def test_every_restart_of_the_install_has_a_line_of_its_own_in_the_menu():
+    # Owner, 23-12-2026: the menu is followed from top to bottom, so the restart after finish needs its line too.
+    import re
+    menu = INSTALL[INSTALL.index("function Show-Menu"):]
+    lines = re.findall(r"^    '(\w+)' = @\('([^']+)', (\$null|@\('([a-z-]+)')", menu, re.M)
+    steps = [(key, action or "restart") for key, _, _, action in lines if key.isdigit()]
+    assert steps[:7] == [("1", "status"), ("2", "remove"), ("3", "restart"), ("4", "install"), ("5", "restart"),
+                         ("6", "finish"), ("7", "restart")]
+    assert [key for key, _ in steps] == [str(n) for n in range(1, len(steps) + 1)]
+    assert "choice 7 of the menu" in INSTALL
+
+
 SAFE = """
 function Get-LastChange { return [datetime]'2026-12-21 20:55' }
 function Get-NewestRestorePoint { return [pscustomobject]@{ time = [datetime]$script:Rp; text = 'test' } }

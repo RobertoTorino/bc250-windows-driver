@@ -1452,7 +1452,7 @@ function Invoke-Finish {
   $rec.phase = 'finished'; Save-Record $rec
   Say ''
   if ($script:Repairing) { return }
-  if ($back.Count) { Say-Next "Finished. The GPU runs bc250-windows-driver $($Bundle.version). Your own settings are back. Restart the board once more: they count from the next start."; return }
+  if ($back.Count) { Say-Next "Finished. The GPU runs bc250-windows-driver $($Bundle.version). Your own settings are back. Restart the board once more, choice 7 of the menu: they count from the next start."; return }
   Say-Next "Finished. The GPU runs bc250-windows-driver $($Bundle.version). The PATH change counts for programs started after the next restart."
 }
 
@@ -1525,9 +1525,9 @@ function Get-GpuLine($Running) {
 }
 function Show-Menu {
   # Each choice runs this script again in a process of its own, so that a step that stops leaves the menu open.
-  # A choice that changes the board asks first. The numbers 2 to 6 follow the order of use: remove, restart,
-  # install, restart, finish. That is why the restart is in the list twice. The last field: locked until the
-  # restore point and the backup are newer than the last driver change.
+  # A choice that changes the board asks first. The numbers 2 to 7 follow the order of use: remove, restart,
+  # install, restart, finish, restart. Every restart has a line of its own, so the list can be followed from top
+  # to bottom. The last field: locked until the restore point is newer than the last driver change.
   $choices = [ordered]@{
     '1' = @('Status: read the board, change nothing', @('status'), $false, $false)
     'L' = @('Choose the driver to install', $null, $false, $false)
@@ -1539,9 +1539,10 @@ function Show-Menu {
     '4' = @('Install', @('install'), $true, $true)
     '5' = @('Restart the board', $null, $true, $false)
     '6' = @('Finish: your settings back, then the checks', @('finish'), $true, $false)
-    '7' = @('Other install: without the state steps', @('install', '-NoStateSteps'), $true, $true)
-    '8' = @('Other install: carry over the settings', @('install', '-CarryOver'), $true, $true)
-    '9' = @('Repair: install again from nothing, in 3 parts', @('repair'), $true, $true)
+    '7' = @('Restart the board', $null, $true, $false)
+    '8' = @('Other install: without the state steps', @('install', '-NoStateSteps'), $true, $true)
+    '9' = @('Other install: carry over the settings', @('install', '-CarryOver'), $true, $true)
+    '10' = @('Repair: install again from nothing, in 3 parts', @('repair'), $true, $true)
   }
   $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   # A window that fits the lines: 80 wide and 40 high, with room to scroll back. A console that does not take a
@@ -1589,7 +1590,7 @@ function Show-Menu {
     foreach ($k in $choices.Keys) {
       if ($k -eq 'A' -and -not $add) { continue }
       $text = $(if ($k -eq '4' -and $chosen.Count) { "Install $($chosen[0].name)" } else { $choices[$k][0] })
-      if ($choices[$k][3] -and -not $open) { Show-In ("  $k  $text".PadRight(56) + 'locked') DarkGray } else { Show "  $k  $text" }
+      if ($choices[$k][3] -and -not $open) { Show-In ("  $($k.PadRight(3))$text".PadRight(56) + 'locked') DarkGray } else { Show "  $($k.PadRight(3))$text" }
     }
     Show '  Q  Close'
     $answer = (Read-Host ($Margin + 'Choose')).Trim().ToUpper()
@@ -1615,7 +1616,7 @@ function Show-Menu {
       Start-Sleep -Seconds 4
       [Environment]::Exit(0)
     }
-    if ($answer -in @('4', '7', '8', '9') -and -not $chosen.Count) { Show '  choose the driver to install first: L'; continue }
+    if ($answer -in @('4', '8', '9', '10') -and -not $chosen.Count) { Show '  choose the driver to install first: L'; continue }
     if ($choice[2] -and -not (Ask-YesNo "$label? This changes the board.")) { Show '  nothing was changed'; continue }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $choice[1]
     # The chosen version for every step but adding this script's own bundle.

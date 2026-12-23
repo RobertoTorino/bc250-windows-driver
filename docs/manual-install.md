@@ -101,9 +101,10 @@ Double-click `install.cmd` in the bundle folder. It asks for administrator right
 | 4 | Installs the chosen driver |
 | 5 | Restarts the board |
 | 6 | Finishes: your own settings back, then the checks |
-| 7 | Other install: without the state steps |
-| 8 | Other install: carries over the settings of a removed driver |
-| 9 | Repair: installs the driver again from nothing, in 3 parts |
+| 7 | Restarts the board |
+| 8 | Other install: without the state steps |
+| 9 | Other install: carries over the settings of a removed driver |
+| 10 | Repair: installs the driver again from nothing, in 3 parts |
 | Q | Closes the window |
 
 ### The driver library
@@ -117,7 +118,7 @@ driver to install with L.
 
 ### Restore point and backup
 
-Choices 2, 4, 7, 8 and 9 change the board. They stay locked until a restore point is newer than the last driver
+Choices 2, 4, 8, 9 and 10 change the board. They stay locked until a restore point is newer than the last driver
 change. A full backup of the board (Bare Metal Recovery) newer than that change is optional: it takes about an hour.
 The menu shows both boxes.
 
@@ -137,22 +138,23 @@ driver's maker. Your user name and the computer's name are left out.
 
 ### The order
 
-Take the choices from top to bottom:
+Take the choices from top to bottom. Every restart has a line of its own:
 
 1. Choice 1, to read what is on the board.
 2. Choice L to choose the driver. Choice P, and K too when you want a full backup.
 3. Choice 2, then choice 3 to restart the board.
 4. Choice 4, then choice 5. Windows puts the driver on the GPU at that shutdown.
-5. Wait about 2 minutes after the start. Then choice 6, and restart once more: your own settings count from that start.
+5. Wait about 2 minutes after the start. Then choice 6.
+6. Choice 7, to restart once more. Your own settings count from that start.
 
-Choices 7 and 8 take the place of choice 4. A choice that changes the board asks first. The board restarts only when
-you choose 3 or 5.
+Choices 8 and 9 take the place of choice 4. A choice that changes the board asks first. The board restarts only when
+you choose 3, 5 or 7.
 
 ## Repair
 
-Choice 9 installs the driver again from nothing. Use it when the driver is installed but does not work as it should.
+Choice 10 installs the driver again from nothing. Use it when the driver is installed but does not work as it should.
 
-The repair has three parts, with a restart between them. Each time you choose 9, it does the next part:
+The repair has three parts, with a restart between them. Each time you choose 10, it does the next part:
 
 1. Remove. Then restart the board with choice 3.
 2. Install. Then restart the board with choice 5, and wait about 2 minutes after the start.
@@ -160,7 +162,7 @@ The repair has three parts, with a restart between them. Each time you choose 9,
 
 The menu's top line says which part is next. The repair never restarts the board itself, and it refuses a part when
 the board was not restarted since the part before it. When you run choice 2, 4 or 6 during a repair, the repair ends
-and choice 9 starts at part 1 again.
+and choice 10 starts at part 1 again.
 
 Each choice is a command too, in PowerShell as an administrator in the bundle folder:
 

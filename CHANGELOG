@@ -1,3 +1,7 @@
+Changelog: 23-12-2026 19:13:00
+
+Breaking. The install menu has a line for the restart after the finish: choice 7. Every restart now has a line of its own, so the menu can be followed from top to bottom. The two other installs moved to 8 and 9, and the repair to 10.
+
 Changelog: 23-12-2026 18:58:40
 
 Fixed. A restore point of the install menu has its date and time at the end of its name, such as `before driver change to 39v10, 23-12-2026 18:56:45`. Two restore points of one day had the same name.
