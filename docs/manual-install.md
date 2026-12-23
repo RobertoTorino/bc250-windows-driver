@@ -123,7 +123,8 @@ The menu shows both boxes.
 
 The menu ticks the boxes itself, from Windows' restore points and from `wbadmin get versions`. The last driver change
 is the last finish, or before the first one, the time Windows installed the driver's service. P makes a restore
-point. K repeats the last backup to the same drive. The commands `remove`, `install` and `repair` check the same,
+point. Its name ends with its date and time, so no two restore points have the same name.
+K repeats the last backup to the same drive. The commands `remove`, `install` and `repair` check the same,
 also when you type them.
 
 ### The checks after finish

@@ -97,6 +97,29 @@ def test_the_library_lists_oldest_first_with_letters_and_finds_a_bad_file(tmp_pa
     assert a == [{"l": "A", "n": "39v8", "ok": False, "bad": 1}, {"l": "B", "n": "39v9", "ok": True, "bad": 0}]
 
 
+def test_a_restore_points_name_ends_with_its_date_and_time(tmp_path):
+    # Owner, 23-12-2026: two restore points of one day had the same name. The date and time make each name its own.
+    lib = tmp_path / "library"
+    bundle(lib / "0.7.216.122-bc250.1", "0.7.216.122-bc250.1", "v0.7.216.122-tester.39v10")
+    a = answer(run(tmp_path, "$a = Get-RestorePointText ([datetime]'2026-12-23 18:56:45')\n"
+                             "Set-LibraryValue 'chosen' '0.7.216.122-bc250.1'\n"
+                             "$b = Get-RestorePointText ([datetime]'2026-12-23 18:56:45'); $c = Get-RestorePointText ([datetime]'2026-12-23 18:56:46')\n"
+                             "'ANSWER ' + (@($a, $b, $c) | ConvertTo-Json -Compress)"))
+    assert a == ["before driver change, 23-12-2026 18:56:45", "before driver change to 39v10, 23-12-2026 18:56:45",
+                 "before driver change to 39v10, 23-12-2026 18:56:46"]
+
+
+def test_the_restore_point_is_made_under_that_name(tmp_path):
+    done = run(tmp_path, "$Made = ''; $Points = 0\n"
+                         "function Checkpoint-Computer($Description, $RestorePointType, $WarningAction) { $script:Made = $Description; $script:Points = 1 }\n"
+                         "function Get-NewestRestorePoint { return [pscustomobject]@{ time = ([datetime]'2026-12-23 08:21').AddHours(10 * $script:Points); text = $script:Made } }\n"
+                         "New-RestorePoint\n'ANSWER ' + (@{ made = $Made } | ConvertTo-Json -Compress)")
+    import re
+    made = answer(done)["made"]
+    assert re.fullmatch(r"before driver change, \d\d-\d\d-\d{4} \d\d:\d\d:\d\d", made), made
+    assert f"  made: {made}" in done.stdout
+
+
 SAFE = """
 function Get-LastChange { return [datetime]'2026-12-21 20:55' }
 function Get-NewestRestorePoint { return [pscustomobject]@{ time = [datetime]$script:Rp; text = 'test' } }

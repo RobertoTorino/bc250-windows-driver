@@ -632,16 +632,20 @@ function Get-NewestRestorePoint {
   if (-not $r.Count) { return $null }
   return [pscustomobject]@{ time = [Management.ManagementDateTimeConverter]::ToDateTime($r[0].CreationTime); text = [string]$r[0].Description }
 }
+# The restore point's name ends with its date and time, to the second, so no two have the same name.
+function Get-RestorePointText([datetime]$At) {
+  $c = @(Get-LibraryEntries | Where-Object { $_.version -eq (Read-Library).chosen })
+  return "before driver change$(if ($c.Count) { " to $($c[0].name)" }), $($At.ToString('dd-MM-yyyy HH:mm:ss'))"
+}
 function New-RestorePoint {
   Step 'Restore point'
-  $c = @(Get-LibraryEntries | Where-Object { $_.version -eq (Read-Library).chosen })
-  $text = "before driver change$(if ($c.Count) { " to $($c[0].name)" })"
+  $text = Get-RestorePointText (Get-Date)
   $before = Get-NewestRestorePoint
   try { Checkpoint-Computer -Description $text -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue }
   catch { Stop-Here "Windows made no restore point: $($_.Exception.Message) Is System Protection on for C:?" }
   $after = Get-NewestRestorePoint
   if (-not $after -or ($before -and $after.time -le $before.time)) { Stop-Here 'Windows made no restore point. Windows makes one a day at most, unless SystemRestorePointCreationFrequency is 0.' }
-  Say "  made: $($after.time.ToString('dd-MM-yyyy HH:mm')) $($after.text)"
+  Say "  made: $($after.text)"
 }
 # The newest backup that the whole board can come back from (Bare Metal Recovery), read from wbadmin's English
 # words. Its version identifier is in UTC.

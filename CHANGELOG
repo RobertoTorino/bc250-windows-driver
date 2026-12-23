@@ -1,3 +1,7 @@
+Changelog: 23-12-2026 18:58:40
+
+Fixed. A restore point of the install menu has its date and time at the end of its name, such as `before driver change to 39v10, 23-12-2026 18:56:45`. Two restore points of one day had the same name.
+
 Changelog: 23-12-2026 18:47:16
 
 Added. The wiki's Build page names sbl and the GPL's text in the bundle. Its Development page names the folder `bc250-sbl`.
