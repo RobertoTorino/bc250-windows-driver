@@ -129,7 +129,7 @@ also when you type them.
 ### The checks after finish
 
 Finish puts your own driver settings back, then reads the board: the driver it runs, each of your own settings, the
-CPU's cores, the display scale and the screen's EDID. Windows keeps a display scale per EDID, so a TV that answers with
+CPU's cores, the display scale and the screen's EDID. Windows keeps a display scale per EDID. A TV that answers with
 128 bytes in one start and 256 in another is two screens to Windows, each with its own scale. Finish saves the driver's
 log and settings, Windows' warnings since the start and the install's log in the library's `logs` folder, for the
 driver's maker. Your user name and the computer's name are left out.

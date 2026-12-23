@@ -62,5 +62,5 @@
 27. The owner runs every board step that restarts the board. Claude gives the commands one at a time.
 28. A restore point is made before any board change. A restorable backup is optional: it takes about an hour.
 29. Users install the driver through the bc250-windows app. The manual steps are only in the wiki's Development chapter, on Install by hand.
-30. Our safeguards before every install or update are the stock BIOS P5.00, a restore point and a restorable backup
-    of the board. Install by hand gives every PowerShell command they need.
+30. Our safeguards before every install or update are the stock BIOS P5.00, a restore point and an optional restorable backup
+    of the board. 

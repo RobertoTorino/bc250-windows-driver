@@ -16,6 +16,8 @@ pytestmark = pytest.mark.skipif(not SHELL, reason="needs Windows PowerShell")
 
 STAND_IN = r"""
 $ErrorActionPreference = 'Stop'
+# As install.ps1 does: under PowerShell 7 the folders of its modules hide Windows PowerShell's own, such as Get-FileHash.
+$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
 function Say([string]$Text) { Write-Output $Text | Out-Host }
 function Step([string]$Text) { Say "== $Text" }
 function Stop-Here([string]$Text) { Write-Output "STOPPED: $Text"; exit 2 }

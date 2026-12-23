@@ -1,3 +1,9 @@
+Changelog: 23-12-2026 16:54:34
+
+Fixed. A sentence on Install by hand, under The checks after finish, was 32 words long. The writing rules allow 30, so it is two sentences now.
+
+Fixed. The tests of the driver library pass when PowerShell 7 starts them, as `dev/nrt/draft.ps1 checks` does. One test could not find `Get-FileHash` there. The test now takes Windows' own module folders first, as `install.ps1` does.
+
 Changelog: 23-12-2026 00:31:27
 
 Added. `patches/0004-edid-extension-retry.patch` reads the second part of the screen's data (the EDID's extension) again when the read fails or is damaged, up to three reads. Without it Windows could know the same TV under a second name, with another display scale. That this caused the jump from 100% to 125% is likely, not proven. The driver's log says when a second read was needed.
