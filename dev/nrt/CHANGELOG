@@ -1,3 +1,7 @@
+Changelog: 23-12-2026 17:03:47
+
+Fixed. The tests no longer stop CI on GitHub with `Fatal Python error: Aborted`. The test of the push after a commit left that push waiting in Qt's queue. A later test's window then ran it for real, and on Linux that ended Python. The test now lets the push run inside itself, where it only counts it.
+
 Changelog: 15-12-2026 22:29:32
 
 Added. Commit starts a new run and deletes the command logs of the runs before, once you confirm it. Opening the tool deletes nothing, so the log of a failed run stays until the next Commit.

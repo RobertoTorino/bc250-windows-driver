@@ -81,14 +81,14 @@ def test_only_a_confirmed_commit_deletes_the_logs(window, checkout, monkeypatch,
     assert not old.exists()
 
 
-def test_push_follows_a_commit_by_itself(window, checkout, monkeypatch):
+def test_push_follows_a_commit_by_itself(window, qapp, checkout, monkeypatch):
     ran = []
     monkeypatch.setattr(window, "run_git", ran.append)
     git(checkout, "commit", "-q", "--allow-empty", "-m", "see changelog")
     window.release_page.chain = True
     window.commands.last_command, window.commands.last_code = plan.commit_command(), 0
     window.release_page.command_ended()
-    window.release_page.auto_push()
+    qapp.processEvents()                # the push waits in Qt's queue: it runs here, not in a later test
     assert ran == [plan.push_command()]
 
 
