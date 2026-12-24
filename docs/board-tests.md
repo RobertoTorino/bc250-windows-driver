@@ -354,6 +354,53 @@ The check finds what points to a file that is gone. It does not know which folde
 
 A file of an older install on the EFI partition goes with `install.ps1 tidy` of `bc250-sbl`.
 
+## The record of starts
+
+Windows on the BC-250 randomly freezes at a restart: no picture, no network, and only a hard reset helps.
+The action `starts` of `reset-kit.ps1` lists every end of Windows on the board and the start after it. That way a pattern can show.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File board\reset-kit.ps1 starts
+```
+
+It counts the restarts, the power offs and the ends without a close. It names every restart that was not good.
+It also splits the restarts by a connected USB disk, and by an action of our own programs before it.
+
+Windows' own log rolls over, and the start log of `bc250-sbl.efi` holds 16 starts.
+So the rows are kept in `C:\bc250\logs\starts.csv`. Each run adds the new rows and keeps the old ones.
+`holds` adds them too, and ends with one line of counts. The menu shows the list with L.
+
+| Column | What it holds | Read from |
+|---|---|---|
+| `started` | When that Windows started | The System log, Kernel-General 12 |
+| `ended` | When Windows closed. Empty for an end without a close | Kernel-Power 109 |
+| `how` | `restart`, `power off`, `no close`, `stopped in sbl` or `stopped after sbl` | Event 1074, and the start log |
+| `by` | The program that asked for it | Event 1074 |
+| `up_min` | The minutes Windows had been up | The two times above |
+| `close_ms` | How long Windows took to close | Diagnostics-Performance 200 |
+| `usb_disk` | The USB disks Windows saw in that session | Partition/Diagnostic 1006 |
+| `ours` | What our own programs did in that session | The names of their logs in `C:\bc250\logs`, and of the copies of the boot entries in `C:\bc250\backup` |
+| `next_start`, `away_s` | The next start, and the seconds until it | Kernel-General 12 |
+| `power_lost` | `yes` when the board had lost its power before the next start | The start log: the core unlock ran again. It needs `cores.on` |
+| `sbl_start` | The number of the next start in the start log | The start log |
+| `verdict` | See the next table | The columns above |
+
+| Verdict | When |
+|---|---|
+| `good` | A restart that was back within 60 seconds. On the BC-250 a good one takes 13 to 22 seconds |
+| `slow` | A restart that was back later, where the start log no longer tells why |
+| `frozen` | A restart after which the board had lost its power: somebody had to switch it off |
+| `hung` | A start that reached `bc250-sbl.efi` and not Windows |
+| empty | A power off, or an end without a close: a hard reset, a power cut or a crash while Windows ran |
+
+Its limits:
+
+- It names what was done before a restart, not the cause of a freeze.
+- A freeze from before the record shows as `slow`, because its start is no longer in the start log.
+- The logs of `status` and `holds` are not named under `ours`: those actions only read.
+- A USB disk counts when Windows saw it. A disk that was connected and not seen is not counted.
+- How Windows ended is read from its English text.
+
 ## The way back when Windows does not start
 
 This is for a board with the Secure Boot answer of `bc250-sbl.efi` on.

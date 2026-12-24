@@ -1,3 +1,11 @@
+Changelog: 24-12-2026 15:18:12
+
+Added. Build 7 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 7, so the next release is `v0.7.216.122-bc250.7`.
+
+Changelog: 24-12-2026 15:06:37
+
+Added. `reset-kit.ps1 starts` lists every end of Windows on the board and the start after it: restarts, power offs and ends without a close. It names the restarts that froze, the USB disks that were connected and what our own programs did before each. The rows are kept in `C:\bc250\logs\starts.csv`, because Windows' own log rolls over. `holds` adds the new rows too, and the menu shows the list with L.
+
 Changelog: 24-12-2026 14:23:18
 
 Added. Build 6 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 6, so the next release is `v0.7.216.122-bc250.6`.

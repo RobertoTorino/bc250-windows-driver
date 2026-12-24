@@ -227,8 +227,8 @@ def switch(call, **env):
     return done.stdout
 
 
-def readings(code):
-    done = run(LOAD + code)
+def readings(code, **env):
+    done = run(LOAD + code, **env)
     assert done.returncode == 0, done.stdout + done.stderr
     return json.loads(done.stdout)
 
@@ -674,3 +674,134 @@ def test_the_menu_plays_the_tone_with_p():
     r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
 [ordered]@{ kind = (Get-MenuAction 'p' $p @()).kind } | ConvertTo-Json""")
     assert r == {"kind": "sound"}
+
+
+# ---- the record of starts -----------------------------------------------------------------------------------------
+# The events are plain lists here. A day in the record: a good restart, a slow one, a power off, a frozen restart, an
+# end without a close, and two starts that stopped in or after bc250-sbl.efi.
+STARTS = r"""function T($s) { [datetime]('2026-12-24T' + $s) }
+function Rec($n, $step, $flags, $s) { [pscustomobject]@{ n = $n; step = $step; flags = $flags; time = (T $s).AddMinutes($Shift) } }
+$Shift = 0
+function Day {
+  [pscustomobject]@{
+    ups = @((T '08:00:00'), (T '09:00:16'), (T '09:30:00'), (T '11:00:00'), (T '12:10:00'), (T '13:00:00'), (T '15:00:00'))
+    downs = @((T '09:00:00'), (T '09:23:20'), (T '10:00:00'), (T '12:00:00'), (T '14:00:00'))
+    reasons = @([pscustomobject]@{ time = (T '08:59:50'); kind = 'restart'; by = 'shutdown.exe' }, [pscustomobject]@{ time = (T '09:23:10'); kind = 'restart'; by = 'a.exe' },
+                [pscustomobject]@{ time = (T '09:59:55'); kind = 'power off'; by = 'b.exe' }, [pscustomobject]@{ time = (T '11:59:50'); kind = 'restart'; by = 'c.exe' },
+                [pscustomobject]@{ time = (T '08:10:00'); kind = 'power off'; by = 'too early' })
+    close = @([pscustomobject]@{ time = (T '09:02:00'); ms = '9000' }, [pscustomobject]@{ time = (T '12:12:00'); ms = '12000' })
+    usb = @([pscustomobject]@{ time = (T '08:00:03'); model = 'STICK' }, [pscustomobject]@{ time = (T '08:30:00'); model = 'DISK' }, [pscustomobject]@{ time = (T '08:31:00'); model = 'DISK' },
+            [pscustomobject]@{ time = (T '09:10:00'); model = 'LATE' })
+    ours = @([pscustomobject]@{ time = (T '11:20:00'); name = 'install-tidy' }, [pscustomobject]@{ time = (T '11:10:00'); name = 'install-persist' },
+             [pscustomobject]@{ time = (T '11:30:00'); name = 'install-tidy' }, [pscustomobject]@{ time = (T '12:05:00'); name = 'after-the-close' })
+    sbl = @((Rec 1 4 4 '08:59:58'), (Rec 2 4 4 '09:00:14'), (Rec 3 3 0x0E '10:59:45'), (Rec 4 4 5 '10:59:58'), (Rec 5 3 0x0E '12:09:45'), (Rec 6 4 5 '12:09:58'),
+            (Rec 7 1 4 '12:30:00'), (Rec 8 4 4 '12:40:00'), (Rec 9 3 0x14 '12:59:40'), (Rec 10 4 4 '12:59:58'), (Rec 11 4 0 '14:59:58'))
+  }
+}
+function Short($rows) { @($rows | Sort-Object started | ForEach-Object { '{0}|{1}|{2}|up {3}|away {4}|ms {5}|usb {6}|ours {7}|lost {8}|sbl {9}|{10}' -f $_.started.Substring(11), $_.how, $_.by, $_.up_min, $_.away_s, $_.close_ms, $_.usb_disk, $_.ours, $_.power_lost, $_.sbl_start, $_.verdict }) }
+"""
+
+
+def test_each_end_of_windows_is_a_row_with_the_start_after_it():
+    r = readings(STARTS + r"""$rows = @(Get-StartRows (Day)); $Shift = 60; $moved = @(Get-StartRows (Day)); $Shift = 7; $odd = @(Get-StartRows (Day))
+$none = Day; $none.sbl = @(); $bare = @(Get-StartRows $none)
+[ordered]@{ rows = @(Short $rows); moved = ((Short $moved) -join '/') -eq ((Short $rows) -join '/'); odd = @(Short $odd)[3]; bare = @(Short $bare)[3]; bare_count = $bare.Count
+  one = @(Get-StartRows ([pscustomobject]@{ ups = @((T '08:00:00')); downs = @(); reasons = @(); close = @(); usb = @(); ours = @(); sbl = @() })).Count
+  columns = (@($rows[0].PSObject.Properties.Name) -join ',') -eq ($StartColumns -join ',') } | ConvertTo-Json -Depth 4""")
+    assert r["rows"] == [
+        "08:00:00|restart|shutdown.exe|up 60|away 16|ms 9000|usb DISK + STICK|ours |lost no|sbl 2|good",          # back in 16 s
+        "09:00:16|restart|a.exe|up 23|away 400|ms |usb LATE|ours |lost |sbl |slow",                               # later than 60 s, and no record of that start
+        "09:30:00|power off|b.exe|up 30|away 3600|ms |usb |ours |lost yes|sbl 4|",                                 # a power off has no verdict
+        "11:00:00|restart|c.exe|up 60|away 600|ms 12000|usb |ours install-persist, install-tidy|lost yes|sbl 6|frozen",  # the core unlock ran again
+        "12:10:00|no close||up |away |ms |usb |ours |lost no|sbl 10|",                                           # a VRAM restart is no lost power
+        "12:30:00|stopped in sbl||up |away |ms |usb |ours |lost |sbl 7|hung",
+        "12:40:00|stopped after sbl||up |away |ms |usb |ours |lost |sbl 8|hung",
+        "13:00:00|close||up 60|away 3600|ms |usb |ours |lost |sbl 11|"]                                            # no reason logged, and no cores.on: not known
+    # the BIOS clock in another time zone gives the same rows. A clock that is off by minutes is not trusted.
+    # what our programs did between a close and the next start belongs to no row
+    assert r["moved"] is True and r["odd"] == "11:00:00|restart|c.exe|up 60|away 600|ms 12000|usb |ours install-persist, install-tidy|lost |sbl |slow"
+    assert r["bare"] == r["odd"] and r["bare_count"] == 6 and r["one"] == 0 and r["columns"] is True
+
+
+def test_our_own_actions_are_read_from_the_names_of_their_logs():
+    """The name of a log holds the action and its time. status and holds only read, so they are no action. A copy of the
+    boot entries is made before each change of them."""
+    r = readings(r"""$a = @(Get-OurActions @('install-persist-20261224-132629.log', 'install-status-20261224-132616.log', 'reset-kit-holds-20261224-134817.log', 'reset-kit-sound-20261224-140026.log',
+  'install-tidy-20261224-143040.log', 'starts.csv', 'notes.log', 'install-test-20261399-000000.log') @('bcd-20261224-132630.bcd', 'bcd-20261224-132630-firmware.txt', 'former-20261224-143040'))
+[ordered]@{ found = @($a | ForEach-Object { $_.name + ' ' + $_.time.ToString('HH:mm:ss') }); none = @(Get-OurActions @() $null).Count } | ConvertTo-Json""")
+    assert r == {"found": ["install-persist 13:26:29", "reset-kit-sound 14:00:26", "install-tidy 14:30:40", "boot-entries 13:26:30"], "none": 0}
+
+
+def test_the_start_log_is_read_as_bc250_sbl_writes_it():
+    r = readings(r"""function Bytes($count, $next, $records) {
+  $b = New-Object byte[] 392; [Text.Encoding]::ASCII.GetBytes('B25L').CopyTo($b, 0); $b[4] = 1; $b[5] = $count; $b[6] = $next
+  foreach ($x in $records) { $o = 8 + 24 * $x[0]; [BitConverter]::GetBytes([uint32]$x[1]).CopyTo($b, $o); $b[$o + 4] = $x[2]; $b[$o + 13] = $x[3]
+    [BitConverter]::GetBytes([uint16]2026).CopyTo($b, $o + 14); $b[$o + 16] = 12; $b[$o + 17] = 24; $b[$o + 18] = $x[4]; $b[$o + 19] = 5; $b[$o + 20] = 9 }
+  ,$b
+}
+$two = Bytes 2 2 @(@(0, 187, 3, 0x0E, 14), @(1, 188, 4, 5, 15))
+$full = Bytes 16 3 @(@(3, 300, 4, 4, 1), @(2, 315, 4, 4, 23)); $bad = Bytes 1 1 @(, @(0, 1, 4, 4, 1)); $bad[0] = 0x58; $old = Bytes 1 1 @(, @(0, 1, 4, 4, 1)); $old[4] = 2
+$wrong = Bytes 1 1 @(, @(0, 1, 4, 4, 1)); $wrong[16 + 8] = 13
+[ordered]@{ two = @(Get-StartLog $two | ForEach-Object { '{0} {1} {2} {3}' -f $_.n, $_.step, $_.flags, $_.time.ToString('yyyy-MM-dd HH:mm:ss') })
+  oldest = @(Get-StartLog $full)[0].n; newest = @(Get-StartLog $full)[-1].n; count = @(Get-StartLog $full).Count
+  bad = @(Get-StartLog $bad).Count; layout = @(Get-StartLog $old).Count; short = @(Get-StartLog ([byte[]](1, 2, 3))).Count; none = @(Get-StartLog $null).Count; month = @(Get-StartLog $wrong).Count } | ConvertTo-Json -Depth 4""")
+    # the oldest record is the one after the newest. A record without a date is left out.
+    assert r == {"two": ["187 3 14 2026-12-24 14:05:09", "188 4 5 2026-12-24 15:05:09"], "oldest": 300, "newest": 315, "count": 2,
+                 "bad": 0, "layout": 0, "short": 0, "none": 0, "month": 0}
+
+
+def test_the_record_keeps_the_rows_that_the_logs_no_longer_hold(tmp_path):
+    """Windows' log rolls over and the start log holds 16 starts: the file is what lasts. A row that is in the file and
+    in the logs keeps what it has and takes what it lacked, and its verdict follows."""
+    file = tmp_path / "logs" / "starts.csv"
+    r = readings(STARTS + r"""$StartsFile = $env:KIT_STARTS
+$script:events = Day; function Read-StartEvents { $script:events }
+$first = @(Update-Starts); $text = [IO.File]::ReadAllText($StartsFile)
+$later = Day; $later.ups = @($later.ups | Select-Object -Last 2) + (T '16:00:16'); $later.downs = @((T '14:00:00'), (T '16:00:00')); $later.sbl = @()
+$later.reasons = @([pscustomobject]@{ time = (T '15:59:50'); kind = 'restart'; by = 'd.exe' }); $script:events = $later
+$second = @(Update-Starts)
+$known = [pscustomobject]@{ started = '2026-12-24 09:00:16'; power_lost = 'yes'; by = 'not this' }
+$merged = @(Merge-StartRows $first @($known, $null, [pscustomobject]@{ started = '' }))
+[ordered]@{ first = $first.Count; header = ($text -split "\r?\n")[0]; second = @(Short $second | Select-Object -Last 2); count = $second.Count; again = @(Update-Starts).Count
+  filled = @(Short $merged)[1]; merged = $merged.Count; file_rows = @(Import-Csv -LiteralPath $StartsFile).Count } | ConvertTo-Json -Depth 4""", KIT_STARTS=file)
+    assert r["first"] == 8 and r["header"] == '"started","ended","how","by","up_min","close_ms","usb_disk","ours","next_start","away_s","power_lost","sbl_start","verdict"'
+    assert r["second"] == ["13:00:00|close||up 60|away 3600|ms |usb |ours |lost |sbl 11|", "15:00:00|restart|d.exe|up 60|away 16|ms |usb |ours |lost |sbl |good"]
+    assert r["count"] == 9 and r["again"] == 9 and r["file_rows"] == 9
+    assert r["merged"] == 8 and r["filled"] == "09:00:16|restart|a.exe|up 23|away 400|ms |usb LATE|ours |lost yes|sbl |frozen"
+
+
+def test_the_list_counts_the_restarts_and_names_the_ones_that_were_not_good():
+    r = readings(STARTS + r"""$rows = @(Get-StartRows (Day)); $l = @(Get-StartLines $rows 3)
+[ordered]@{ lines = @($l | ForEach-Object { $_.text }); colors = @($l | ForEach-Object { $_.color }); summary = (Get-StartSummary $rows)
+  empty = @(Get-StartLines @() | ForEach-Object { $_.text }); good = @(Get-StartLines @($rows[0]) | ForEach-Object { $_.color })[1]; none = (Get-StartSummary @()) } | ConvertTo-Json -Depth 4""")
+    assert r["lines"][:7] == ["Ends and starts of Windows on record: 8, from 2026-12-24 08:00:00",
+                              "  restarts: 3. Good 1, slow 1, frozen 1. A good one was back in 16 to 16 seconds.",
+                              "  power offs: 1",
+                              "  ends without a close: 1. A hard reset, a power cut or a crash while Windows ran.",
+                              "  starts that stopped in or after bc250-sbl.efi: 2",
+                              "  restarts with a USB disk connected: 2, not good 1. Without one: 1, not good 1.",
+                              "  restarts after an action of ours in that session: 1, not good 1. Without one: 2, not good 1."]
+    assert r["lines"][7:11] == ["", "Every restart that was not good:",
+                                "  2026-12-24 09:23:20  restart           SLOW    up 23 min, next start after 400 s, USB disk connected, by a.exe",
+                                "  2026-12-24 12:00:00  restart           FROZEN  up 60 min, next start after 600 s, the power was lost, by c.exe, our actions before it: install-persist, install-tidy"]
+    assert r["lines"][11:13] == ["", "The last 3:"] and r["lines"][13] == "  2026-12-24 12:30:00  stopped in sbl    HUNG"
+    assert r["lines"][15] == "  2026-12-24 14:00:00  close                     up 60 min, next start after 3600 s" and r["lines"][-1].startswith("All rows: ")
+    assert r["colors"][1] == "Yellow" and r["colors"][4] == "Red" and r["colors"][9:11] == ["Yellow", "Red"] and r["good"] == "Green"
+    assert r["summary"] == "Starts on record: 8. Restarts 3: 1 good, 1 slow, 1 frozen. The action starts lists them."
+    assert r["empty"] == ["No end or start of Windows is on record yet."] and r["none"].startswith("Starts on record: 0.")
+
+
+def test_the_menu_lists_the_starts_with_l():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
+[ordered]@{ none = (Get-MenuAction 'l' $p @()).kind; drive = (Get-MenuAction 'L' $p @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })).kind } | ConvertTo-Json""")
+    assert r == {"none": "starts", "drive": "starts"}
+
+
+def test_the_record_reads_this_computer_and_writes_its_own_file_only(tmp_path):
+    """The readers on a computer that is no BC-250: Windows' own logs give rows or none, and nothing stops the run."""
+    file = tmp_path / "starts.csv"
+    r = readings(r"""$StartsFile = $env:KIT_STARTS; $e = Read-StartEvents; $rows = @(Update-Starts)
+[ordered]@{ lists = (@($e.PSObject.Properties.Name) -join ','); rows = $rows.Count; first = @(Get-StartLines $rows | ForEach-Object { $_.text })[0]; file = [IO.File]::Exists($StartsFile)
+  reads = ($StartReads -join ',') } | ConvertTo-Json""", KIT_STARTS=file)
+    assert r["lists"] == "ups,downs,reasons,close,usb,ours,sbl" and r["reads"] == "install-status,reset-kit-holds"
+    assert r["first"].startswith("Ends and starts of Windows on record: " if r["rows"] else "No end or start") and r["file"] is bool(r["rows"])

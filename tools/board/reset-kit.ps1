@@ -34,6 +34,10 @@
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 sound
 #       plays three beeps on Windows' default output and measures the signal there. It changes no setting, and
 #       ends with 1 when the signal was not there. It cannot hear: listen whether the beeps come out of the display.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 starts
+#       every end of Windows and the start after it: restarts, power offs and ends without a close, with the
+#       restarts that froze and what our programs did before each. It adds the new ones to
+#       C:\bc250\logs\starts.csv. holds does that too.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 memory-integrity on|off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 drive-encryption off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 repair-screen on|off
@@ -446,6 +450,7 @@ function Get-MenuAction([string]$Answer, $Points, $Drives) {
   if ($a -eq 'T') { return (& $say 'steps') }
   if ($a -eq 'H') { return (& $say 'holds') }
   if ($a -eq 'P') { return (& $say 'sound') }
+  if ($a -eq 'L') { return (& $say 'starts') }
   if ($a -eq '5') {
     if (@($Drives).Count) { return (& $say 'message' 'The backup drive switch is on by itself, because a drive is connected. It goes off when the drive is taken away.' 'Gray') }
     return (& $say 'message' 'The backup drive switch cannot be turned by hand. It goes on by itself when a disk or a stick with its own drive letter is connected. Connect one, then choose R.' 'Yellow')
@@ -982,6 +987,197 @@ function Read-SoundTest {
     volume = [double][KitSound.Out]::Volume(); mute = [bool][KitSound.Out]::Mute(); quiet = $quiet; loud = $loud }
 }
 
+# ---- the record of starts ------------------------------------------------------------------------------------------
+# Every end of Windows on this board and the start after it: restarts, power offs and ends without a close. Windows' own
+# log rolls over, and the start log of bc250-sbl.efi holds 16 starts. So the rows are kept in a file, and each reading
+# adds the new ones. A restart is frozen when the board had lost its power before the next start: somebody had to
+# switch it off. It is slow when the next start came later than $SlowRestart seconds and the start log no longer tells.
+$StartsFile = Join-Path $LogDir 'starts.csv'
+$StartColumns = @('started', 'ended', 'how', 'by', 'up_min', 'close_ms', 'usb_disk', 'ours', 'next_start', 'away_s', 'power_lost', 'sbl_start', 'verdict')
+$SlowRestart = 60                                    # seconds. A good restart of this board is back within 25.
+$StampFormat = 'yyyy-MM-dd HH:mm:ss'
+$StartReads = @('install-status', 'reset-kit-holds')  # logs of actions that only read: not named in a row
+
+# The records of Bc250StartLog (bc250-sbl\src\bc250_startlog.h), oldest first. None when the bytes are not that log.
+function Get-StartLog([byte[]]$b) {
+  if (-not $b -or $b.Length -ne 392 -or [Text.Encoding]::ASCII.GetString($b, 0, 4) -ne 'B25L' -or $b[4] -ne 1) { return @() }
+  return @(for ($k = 0; $k -lt $b[5]; $k++) {
+    $o = 8 + 24 * (($b[6] + 16 - $b[5] + $k) % 16)
+    try { [pscustomobject]@{ n = [int][BitConverter]::ToUInt32($b, $o); step = [int]$b[$o + 4]; flags = [int]$b[$o + 13]
+        time = (New-Object datetime ([int][BitConverter]::ToUInt16($b, $o + 14)), ([int]$b[$o + 16]), ([int]$b[$o + 17]), ([int]$b[$o + 18]), ([int]$b[$o + 19]), ([int]$b[$o + 20])) } } catch { }
+  })
+}
+function Get-StartVerdict($Row) {
+  if ($Row.how -eq 'restart') {
+    if ($Row.power_lost -eq 'yes') { return 'frozen' }
+    if ([string]$Row.away_s -ne '' -and [int]$Row.away_s -gt $SlowRestart) { return 'slow' }
+    return 'good'
+  }
+  if ($Row.how -in 'stopped in sbl', 'stopped after sbl') { return 'hung' }
+  return ''
+}
+# One row for each start of Windows that has a start after it: how it ended and how the next start came. $E holds plain
+# lists: ups and downs (times), reasons (time, kind, by), close (time, ms), usb (time, model), ours (time, name: what
+# our own programs did, by their logs) and sbl (Get-StartLog).
+# The BIOS clock can run in another time zone: the newest start in the start log is this start, and gives the difference.
+function Get-StartRows($E) {
+  $iso = [Globalization.CultureInfo]::InvariantCulture
+  $ups = @(@($E.ups) | Sort-Object); $downs = @(@($E.downs) | Sort-Object); $log = @($E.sbl)
+  $handed = @($log | Where-Object { $_.step -eq 4 }); $zone = $null
+  if ($handed.Count -and $ups.Count) { $m = ($handed[-1].time - $ups[-1]).TotalMinutes; $z = 15 * [Math]::Round($m / 15); if ([Math]::Abs($m - $z) -le 2) { $zone = $z } }
+  $rows = New-Object System.Collections.Generic.List[object]
+  $blank = { $r = [ordered]@{}; foreach ($c in $StartColumns) { $r[$c] = '' }; $r }
+  for ($i = 0; $i -lt $ups.Count - 1; $i++) {
+    $from = $ups[$i]; $next = $ups[$i + 1]; $after = [datetime]::MaxValue
+    if ($i + 2 -lt $ups.Count) { $after = $ups[$i + 2] }
+    $down = @($downs | Where-Object { $_ -gt $from -and $_ -lt $next }) | Select-Object -Last 1
+    $row = & $blank; $row.started = $from.ToString($StampFormat, $iso); $row.next_start = $next.ToString($StampFormat, $iso); $row.how = 'no close'; $end = $next
+    if ($down) {
+      $end = $down; $row.ended = $down.ToString($StampFormat, $iso); $row.how = 'close'
+      $row.up_min = [string][int][Math]::Floor(($down - $from).TotalMinutes); $row.away_s = [string][int][Math]::Round(($next - $down).TotalSeconds)
+      $why = @(@($E.reasons) | Where-Object { $_.time -le $down -and $_.time -ge $down.AddSeconds(-90) } | Sort-Object time) | Select-Object -Last 1
+      if ($why) {
+        $row.by = [string]$why.by; $row.how = [string]$why.kind
+        if ([string]$why.kind -match 'restart') { $row.how = 'restart' } elseif ([string]$why.kind -match 'power off|shutdown') { $row.how = 'power off' }
+      }
+      $ms = @(@($E.close) | Where-Object { $_.time -gt $next -and $_.time -lt $after } | Sort-Object time) | Select-Object -First 1
+      if ($ms) { $row.close_ms = [string]$ms.ms }
+    }
+    $row.usb_disk = (@(@($E.usb) | Where-Object { $_.time -ge $from.AddSeconds(-5) -and $_.time -lt $end } | ForEach-Object { [string]$_.model } | Sort-Object -Unique) -join ' + ')
+    $row.ours = (@(@($E.ours) | Where-Object { $_.time -ge $from -and $_.time -lt $end } | Sort-Object time | ForEach-Object { [string]$_.name } | Select-Object -Unique) -join ', ')
+    if ($null -ne $zone) {
+      $at = $next.AddMinutes($zone)
+      $start = @($handed | Where-Object { $_.time -ge $at.AddSeconds(-60) -and $_.time -le $at.AddSeconds(10) }) | Select-Object -Last 1
+      if ($start) {
+        $row.sbl_start = [string]$start.n
+        # with cores.on, a board that lost its power does the core unlock again and restarts itself, just before this start
+        if ($start.flags -band 0x04) {
+          $again = @($log | Where-Object { $_.step -eq 3 -and ($_.flags -band 0x08) -and $_.time -le $start.time -and $_.time -ge $start.time.AddSeconds(-120) })
+          $row.power_lost = 'no'; if ($again.Count) { $row.power_lost = 'yes' }
+        }
+      }
+    }
+    $o = [pscustomobject]$row; $o.verdict = Get-StartVerdict $o; $rows.Add($o)
+  }
+  # a start that reached bc250-sbl.efi and not Windows
+  if ($null -ne $zone) {
+    foreach ($r in $log) {
+      $t = $r.time.AddMinutes(-$zone); if ($t -lt $ups[0]) { continue }
+      $how = ''
+      if ($r.step -in 1, 2) { $how = 'stopped in sbl' }
+      elseif ($r.step -eq 4 -and -not @($ups | Where-Object { $_ -ge $t.AddSeconds(-10) -and $_ -le $t.AddSeconds(120) }).Count) { $how = 'stopped after sbl' }
+      if (-not $how) { continue }
+      $row = & $blank; $row.started = $t.ToString($StampFormat, $iso); $row.how = $how; $row.sbl_start = [string]$r.n
+      $o = [pscustomobject]$row; $o.verdict = Get-StartVerdict $o; $rows.Add($o)
+    }
+  }
+  return $rows.ToArray()
+}
+# The rows of the file with the new ones. A row that is in both keeps what it has, and takes what it lacked.
+function Merge-StartRows($Old, $New) {
+  $by = [ordered]@{}
+  foreach ($r in (@($Old) + @($New))) {
+    if (-not $r -or -not [string]$r.started) { continue }
+    $key = [string]$r.started
+    if (-not $by.Contains($key)) { $row = [ordered]@{}; foreach ($c in $StartColumns) { $row[$c] = [string]$r.$c }; $by[$key] = [pscustomobject]$row; continue }
+    foreach ($c in $StartColumns) { if (-not [string]$by[$key].$c -and [string]$r.$c) { $by[$key].$c = [string]$r.$c } }
+  }
+  $all = @($by.Values | Sort-Object started)
+  foreach ($r in $all) { $r.verdict = Get-StartVerdict $r }
+  return $all
+}
+function Format-StartRow($Row) {
+  $when = [string]$Row.started; if ([string]$Row.ended) { $when = [string]$Row.ended }
+  $parts = @()
+  if ([string]$Row.up_min -ne '') { $parts += "up $($Row.up_min) min" }
+  if ([string]$Row.away_s -ne '') { $parts += "next start after $($Row.away_s) s" }
+  if ([string]$Row.usb_disk) { $parts += 'USB disk connected' }
+  if ($Row.power_lost -eq 'yes') { $parts += 'the power was lost' }
+  if ([string]$Row.by) { $parts += "by $($Row.by)" }
+  if ([string]$Row.ours) { $parts += "our actions before it: $($Row.ours)" }
+  $verdict = [string]$Row.verdict; if ($verdict -and $verdict -ne 'good') { $verdict = $verdict.ToUpper() }
+  $color = 'Gray'; if ($Row.verdict -in 'frozen', 'hung') { $color = 'Red' } elseif ($Row.verdict -eq 'slow') { $color = 'Yellow' }
+  [pscustomobject]@{ text = ("  {0}  {1,-17} {2,-6}  {3}" -f $when, $Row.how, $verdict, ($parts -join ', ')).TrimEnd(); color = $color }
+}
+function Get-StartCounts($Rows) {
+  $all = @($Rows); $re = @($all | Where-Object { $_.how -eq 'restart' })
+  [pscustomobject]@{ total = $all.Count; restarts = $re.Count; good = @($re | Where-Object { $_.verdict -eq 'good' }).Count; slow = @($re | Where-Object { $_.verdict -eq 'slow' }).Count
+    frozen = @($re | Where-Object { $_.verdict -eq 'frozen' }).Count; power_offs = @($all | Where-Object { $_.how -eq 'power off' }).Count
+    no_close = @($all | Where-Object { $_.how -eq 'no close' }).Count; hung = @($all | Where-Object { $_.verdict -eq 'hung' }).Count }
+}
+function Get-StartSummary($Rows) {
+  $c = Get-StartCounts $Rows
+  "Starts on record: $($c.total). Restarts $($c.restarts): $($c.good) good, $($c.slow) slow, $($c.frozen) frozen. The action starts lists them."
+}
+function Get-StartLines($Rows, [int]$Show = 12) {
+  $all = @(@($Rows) | Sort-Object started); $lines = New-Object System.Collections.Generic.List[object]
+  if (-not $all.Count) { $lines.Add([pscustomobject]@{ text = 'No end or start of Windows is on record yet.'; color = 'Yellow' }); return $lines.ToArray() }
+  $c = Get-StartCounts $all; $re = @($all | Where-Object { $_.how -eq 'restart' }); $bad = @($re | Where-Object { $_.verdict -ne 'good' })
+  $lines.Add([pscustomobject]@{ text = "Ends and starts of Windows on record: $($c.total), from $($all[0].started)"; color = 'White' })
+  $back = @($re | Where-Object { $_.verdict -eq 'good' -and [string]$_.away_s -ne '' } | ForEach-Object { [int]$_.away_s } | Sort-Object)
+  $text = "  restarts: $($c.restarts). Good $($c.good), slow $($c.slow), frozen $($c.frozen)."
+  if ($back.Count) { $text += " A good one was back in $($back[0]) to $($back[-1]) seconds." }
+  $color = 'Green'; if ($bad.Count) { $color = 'Yellow' }
+  $lines.Add([pscustomobject]@{ text = $text; color = $color })
+  $lines.Add([pscustomobject]@{ text = "  power offs: $($c.power_offs)"; color = 'Gray' })
+  $lines.Add([pscustomobject]@{ text = "  ends without a close: $($c.no_close). A hard reset, a power cut or a crash while Windows ran."; color = 'Gray' })
+  $color = 'Gray'; if ($c.hung) { $color = 'Red' }
+  $lines.Add([pscustomobject]@{ text = "  starts that stopped in or after bc250-sbl.efi: $($c.hung)"; color = $color })
+  $with = @($re | Where-Object { [string]$_.usb_disk }); $without = @($re | Where-Object { -not [string]$_.usb_disk })
+  $lines.Add([pscustomobject]@{ text = "  restarts with a USB disk connected: $($with.Count), not good $(@($with | Where-Object { $_.verdict -ne 'good' }).Count). Without one: $($without.Count), not good $(@($without | Where-Object { $_.verdict -ne 'good' }).Count)."; color = 'Gray' })
+  $with = @($re | Where-Object { [string]$_.ours }); $without = @($re | Where-Object { -not [string]$_.ours })
+  $lines.Add([pscustomobject]@{ text = "  restarts after an action of ours in that session: $($with.Count), not good $(@($with | Where-Object { $_.verdict -ne 'good' }).Count). Without one: $($without.Count), not good $(@($without | Where-Object { $_.verdict -ne 'good' }).Count)."; color = 'Gray' })
+  if ($bad.Count) {
+    $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' }); $lines.Add([pscustomobject]@{ text = 'Every restart that was not good:'; color = 'White' })
+    foreach ($r in $bad) { $lines.Add((Format-StartRow $r)) }
+  }
+  $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' }); $lines.Add([pscustomobject]@{ text = "The last $([Math]::Min($Show, $all.Count)):"; color = 'White' })
+  foreach ($r in @($all | Select-Object -Last $Show)) { $lines.Add((Format-StartRow $r)) }
+  $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' }); $lines.Add([pscustomobject]@{ text = "All rows: $StartsFile"; color = 'DarkGray' })
+  return $lines.ToArray()
+}
+# What our own programs did, by the names of their logs and of the copies they make of the boot entries. The time is the
+# one in the name. A log of an action that only reads is left out.
+function Get-OurActions($LogNames, $BackupNames) {
+  $iso = [Globalization.CultureInfo]::InvariantCulture; $found = New-Object System.Collections.Generic.List[object]
+  foreach ($n in @($LogNames)) {
+    if ([string]$n -match '^(.+?)-(\d{8}-\d{6})\.log$' -and $Matches[1] -notin $StartReads) {
+      try { $found.Add([pscustomobject]@{ time = [datetime]::ParseExact($Matches[2], 'yyyyMMdd-HHmmss', $iso); name = $Matches[1] }) } catch { } }
+  }
+  foreach ($n in @($BackupNames)) {
+    if ([string]$n -match '^bcd-(\d{8}-\d{6})\.bcd$') { try { $found.Add([pscustomobject]@{ time = [datetime]::ParseExact($Matches[1], 'yyyyMMdd-HHmmss', $iso); name = 'boot-entries' }) } catch { } }
+  }
+  return $found.ToArray()
+}
+# What Windows and bc250-sbl.efi noted. A log that cannot be read gives an empty list.
+function Read-StartEvents {
+  $get = { param($Filter) try { @(Get-WinEvent -FilterHashtable $Filter -ErrorAction Stop) } catch { @() } }
+  $ups = @(& $get @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-General'; Id = 12 } | ForEach-Object { $_.TimeCreated })
+  $downs = @(& $get @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 109 } | ForEach-Object { $_.TimeCreated })
+  $reasons = @(& $get @{ LogName = 'System'; ProviderName = 'User32'; Id = 1074 } | ForEach-Object {
+    [pscustomobject]@{ time = $_.TimeCreated; kind = [string]$_.Properties[4].Value; by = [IO.Path]::GetFileName((([string]$_.Properties[0].Value) -split ' \(')[0]) } })
+  $close = @(& $get @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 200 } | ForEach-Object {
+    $x = [xml]$_.ToXml(); [pscustomobject]@{ time = $_.TimeCreated; ms = [string]($x.Event.EventData.Data | Where-Object { $_.Name -eq 'ShutdownTime' }).'#text' } })
+  $usb = @(& $get @{ LogName = 'Microsoft-Windows-Partition/Diagnostic'; Id = 1006 } | ForEach-Object {
+    $x = [xml]$_.ToXml(); $h = @{}; foreach ($n in $x.Event.EventData.Data) { $h[[string]$n.Name] = [string]$n.'#text' }
+    if ($h['BusType'] -eq '7') { [pscustomobject]@{ time = $_.TimeCreated; model = ([string]$h['Model']).Trim() } } })
+  $sbl = @(); try { Initialize-Firmware; [void][KitFw]::Enable(); $sbl = @(Get-StartLog ([KitFw]::Get('Bc250StartLog', $SblGuid))) } catch { $sbl = @() }
+  $logs = @(); try { $logs = @(Get-ChildItem -LiteralPath $LogDir -File -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { $logs = @() }
+  $copies = @(); try { $copies = @(Get-ChildItem -LiteralPath $BackupRoot -File -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { $copies = @() }
+  $ours = @(Get-OurActions $logs $copies)
+  [pscustomobject]@{ ups = $ups; downs = $downs; reasons = $reasons; close = $close; usb = $usb; ours = $ours; sbl = $sbl }
+}
+# Reads the logs, adds the new rows to the file and gives all rows.
+function Update-Starts {
+  $old = @()
+  if ([IO.File]::Exists($StartsFile)) {
+    try { $old = @(Import-Csv -LiteralPath $StartsFile) } catch { $old = @() }
+  }
+  $rows = @(Merge-StartRows $old (Get-StartRows (Read-StartEvents)))
+  if ($rows.Count) { try { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $StartsFile)); $rows | Select-Object $StartColumns | Export-Csv -LiteralPath $StartsFile -NoTypeInformation -Encoding UTF8 } catch { } }
+  return $rows
+}
+
 # ---- the menu ------------------------------------------------------------------------------------------------------
 # Each choice that changes something runs this script again in a process of its own, so that a step that stops
 # leaves the menu open.
@@ -998,6 +1194,7 @@ function Show-ResetMenu {
     Write-Host '  T  Show the checklist: the steps and their proof'
     Write-Host '  H  Show whether the board holds: as before, and nothing left of an older install'
     Write-Host '  P  Play three beeps and measure the sound signal'
+    Write-Host '  L  List the starts: restarts, power offs and the ones that froze'
     Write-Host '  W  Show the way back'
     Write-Host '  R  Read again'
     Write-Host '  Q  Quit'
@@ -1008,6 +1205,7 @@ function Show-ResetMenu {
     if ($do.kind -eq 'steps') { Write-Host ''; foreach ($l in @(Get-StepLines (Get-Steps (Read-Board)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
     if ($do.kind -eq 'holds') { Write-Host ''; foreach ($l in @(Get-HoldLines (Get-Holds (Read-Holds)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
     if ($do.kind -eq 'sound') { Write-Host ''; Write-Host '  Listen: three seconds of silence, then three beeps.'; foreach ($l in @(Get-SoundLines (Get-SoundTest (Read-SoundTest)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
+    if ($do.kind -eq 'starts') { Write-Host ''; foreach ($l in @(Get-StartLines (Update-Starts))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
     if ($do.kind -eq 'message') { Write-Host ''; Write-Host ('  ' + $do.text) -ForegroundColor $do.color; continue }
     Write-Host ('  ' + $do.question)
     if (([string](Read-Host '  Type yes or no')).Trim().ToLower() -ne 'yes') { Write-Host '  nothing was changed'; continue }
@@ -1036,11 +1234,13 @@ try {
     'repair-screen'    { Set-RepairScreen $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'test-signing'     { Set-TestSigning $Value $Force.IsPresent | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'steps'    { Get-StepLines (Get-Steps (Read-Board)) | ForEach-Object { $_.text } | Out-Host }
-    'holds'    { $h = Get-Holds (Read-Holds); foreach ($l in @(Get-HoldLines $h)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($h.open -or $h.unread) { $Failed = $true } }
+    'holds'    { $h = Get-Holds (Read-Holds); foreach ($l in @(Get-HoldLines $h)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($h.open -or $h.unread) { $Failed = $true }
+                 try { $s = Get-StartSummary (Update-Starts); $Lines.Add(''); $Lines.Add($s); Write-Host ''; Write-Host $s -ForegroundColor DarkGray } catch { } }
+    'starts'   { foreach ($l in @(Get-StartLines (Update-Starts))) { Write-Host $l.text -ForegroundColor $l.color } }
     'sound'    { 'Listen: three seconds of silence, then three beeps.' | Out-Host; $t = Get-SoundTest (Read-SoundTest); foreach ($l in @(Get-SoundLines $t)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($t.open) { $Failed = $true } }
     'menu'     { Show-ResetMenu }
     'way-back' { Get-WayBack | Out-Host }
-    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 50 | Select-Object -Skip 1 | Out-Host; exit 1 }
+    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 54 | Select-Object -Skip 1 | Out-Host; exit 1 }
   }
 } catch { $Lines.Add("STOPPED: $($_.Exception.Message)"); throw }
 finally {
