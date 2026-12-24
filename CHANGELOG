@@ -1,3 +1,21 @@
+Changelog: 24-12-2026 09:46:31
+
+Fixed. The test of `reset-kit.ps1` for the SSH server failed without administrator rights, and stopped a release. The script gives the private key to the administrators and Windows only, and the test then read that key. The test now puts the rights back before it reads.
+
+Added. `IMPROVEMENTS.md` has six more rows for Nexus SBL Toolkit: the build in a window like a terminal with a visible log, and five proposals for checks and tabs.
+
+Changelog: 24-12-2026 09:33:10
+
+Added. The backup drive is the fifth switch in the list of `reset-kit.ps1`. Nobody turns it: it is on when a drive is connected. Choosing it in the menu shows why it does not turn, and so does drive encryption when it would go on. `IMPROVEMENTS.md` says how the five points go into the new design later.
+
+Changelog: 24-12-2026 09:26:28
+
+Added. `IMPROVEMENTS.md`, a table of ideas for later. Its first row: the menu of `reset-kit.ps1` gets a new design that looks like the dashboard of NRT, with the name "Nexus SBL Toolkit".
+
+Changelog: 24-12-2026 09:17:38
+
+Added. `tools/board/reset-kit.ps1` reads five points around a reset, and switches four of them. The points are memory integrity, drive encryption, Windows' repair screen, test signing and the backup drive. `menu` shows them as a list to choose from, and `checks` only prints them. The switches are `memory-integrity on|off`, `drive-encryption off`, `repair-screen on|off` and `test-signing on|off`. Each one prints what was, what is and its undo, and writes that to `C:\bc250\logs`. `test-signing off` is refused unless Secure Boot is on and the policy `BC-250 driver trust` is listed as signed, enforced and authorized. Without a backup drive the list is gray under the red line "No drive connected, tool not available.", and no switch works.
+
 Changelog: 24-12-2026 08:54:29
 
 Added. Build 4 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 4, so the next release is `v0.7.216.122-bc250.4`.

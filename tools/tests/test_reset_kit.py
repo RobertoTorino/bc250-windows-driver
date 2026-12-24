@@ -37,10 +37,13 @@ function Enable-NetFirewallRule { $Calls.Add('rule on') }
 function Get-NetIPAddress { }
 $SshDir = $env:KIT_SSH; $BackupRoot = $env:KIT_BACKUP; $env:USERPROFILE = $env:KIT_HOME; $SshKey = $env:KIT_KEY
 """
+# The script gives the private key to the administrators and Windows only. This test may run without administrator
+# rights, and could then not read the key it checks. So the rights go back to the folder's own before the run ends.
 SSH = LOAD + STUBS + ("try { try { Invoke-Ssh $env:KIT_SAVED } catch { 'STOPPED: ' + $_.Exception.Message }; 'CALLS: [' + ($Calls -join ', ') + ']'; "
                       "'SHELL: ' + (Get-ItemProperty -LiteralPath $SshKey -ErrorAction SilentlyContinue).DefaultShell; "
                       "$k = Join-Path $SshDir 'ssh_host_ed25519_key'; if (Test-Path $k) { $a = Get-Acl $k; 'ACL: ' + @($a.Access).Count + ' ' + $a.AreAccessRulesProtected } } "
-                      "finally { Remove-Item -LiteralPath $SshKey -Recurse -Force -ErrorAction SilentlyContinue }; exit 0")
+                      "finally { Remove-Item -LiteralPath $SshKey -Recurse -Force -ErrorAction SilentlyContinue; "
+                      "if (Test-Path -LiteralPath $SshDir) { Get-ChildItem -LiteralPath $SshDir -File | ForEach-Object { & icacls $_.FullName /reset | Out-Null } } }; exit 0")
 
 
 def run(code, **env):
@@ -184,5 +187,186 @@ def test_the_way_back_is_the_same_in_the_script_and_in_the_wiki(tmp_path):
 
 def test_no_action_prints_the_help_and_changes_nothing():
     done = kit()
-    assert done.returncode == 1 and "reset-kit.ps1 save" in done.stdout and "reset-kit.ps1 way-back" in done.stdout
+    assert done.returncode == 1 and "reset-kit.ps1 save" in done.stdout and "reset-kit.ps1 test-signing on|off" in done.stdout
     assert "param(" not in done.stdout
+
+
+# ---- the five points and their switches ---------------------------------------------------------------------------
+# The readings and the system commands of a switch are replaced: nothing here changes this computer but one test key
+# in the user's own registry, which is removed again.
+SWITCH_STUBS = r"""
+$Calls = New-Object System.Collections.Generic.List[string]
+function Test-Admin { $true }
+function Read-BackupDrives { if ($env:KIT_DRIVE) { [pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 } } }
+function Invoke-Exe([string]$File, [string[]]$Arguments) {
+  $Calls.Add((Split-Path -Leaf $File) + ' ' + ($Arguments -join ' '))
+  if ($Arguments -contains 'testsigning') { $env:KIT_NEXT = $Arguments[-1] }
+  if ($Arguments[0] -eq '/enable') { $env:KIT_RE = 'on' }
+  if ($Arguments[0] -eq '/disable') { $env:KIT_RE = 'off' }
+  [pscustomobject]@{ code = 0; text = 'done' }
+}
+function Read-TestSigning { Get-TestSigning ($env:KIT_NOW -eq 'on') ($env:KIT_NEXT -eq 'on') }
+function Read-RepairScreen { Get-RepairScreen ('<InstallState state="' + $(if ($env:KIT_RE -eq 'on') { 1 } else { 0 }) + '"/>') }
+function Read-SecureBoot { $env:KIT_SB -eq 'on' }
+function Read-CiPolicies { if ($env:KIT_POLICY) { [pscustomobject]@{ PolicyID = 'x'; FriendlyName = 'BC-250 driver trust'; IsSignedPolicy = $true; IsEnforced = $true; IsAuthorized = ($env:KIT_POLICY -eq 'good') } } }
+function Get-BitLockerVolume { [pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = $(if ($env:KIT_ENC -and -not $Calls.Contains('decrypt C:')) { 'FullyEncrypted' } else { 'FullyDecrypted' }) } }
+function Disable-BitLocker { $Calls.Add('decrypt ' + $args[1]) }
+$HvciKey = $env:KIT_KEY
+"""
+
+
+def switch(call, **env):
+    key = "HKCU:\\Software\\bc250-reset-kit-test-" + uuid.uuid4().hex
+    code = (LOAD + SWITCH_STUBS + "try { try { " + call + " } catch { 'STOPPED: ' + $_.Exception.Message }; 'CALLS: [' + ($Calls -join ', ') + ']'; "
+            "'KEY: ' + (Get-ItemProperty -LiteralPath $HvciKey -ErrorAction SilentlyContinue).Enabled } "
+            "finally { Remove-Item -LiteralPath $HvciKey -Recurse -Force -ErrorAction SilentlyContinue }; exit 0")
+    done = run(code, KIT_KEY=key, **env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def readings(code):
+    done = run(LOAD + code)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return json.loads(done.stdout)
+
+
+def test_each_reading_says_on_off_or_unknown():
+    r = readings(r"""$r = [ordered]@{}
+$r.mi_on = Get-MemoryIntegrity @(1, 2) 1; $r.mi_off = Get-MemoryIntegrity @(0) $null; $r.mi_unknown = Get-MemoryIntegrity $null 0
+$r.re_on = Get-RepairScreen '<WindowsRE version="2.0"><InstallState state="1"/></WindowsRE>'; $r.re_off = Get-RepairScreen '<InstallState state="0"/>'; $r.re_unknown = Get-RepairScreen ''
+$r.enc_off = Get-DriveEncryption @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyDecrypted' })
+$r.enc_on = Get-DriveEncryption @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'EncryptionInProgress' }, [pscustomobject]@{ MountPoint = 'D:'; VolumeStatus = 'FullyDecrypted' })
+$r.enc_unknown = Get-DriveEncryption $null
+$r.ts = Get-TestSigning $true $false; $r.ts_unknown = Get-TestSigning $false $null
+$r | ConvertTo-Json -Depth 4""")
+    state = {k: (v["now"], v["next"]) for k, v in r.items()}
+    assert state == {"mi_on": ("on", "on"), "mi_off": ("off", "off"), "mi_unknown": ("unknown", "off"),
+                     "re_on": ("on", "on"), "re_off": ("off", "off"), "re_unknown": ("unknown", "unknown"),
+                     "enc_off": ("off", "off"), "enc_on": ("on", "on"), "enc_unknown": ("unknown", "unknown"),
+                     "ts": ("on", "off"), "ts_unknown": ("off", "unknown")}
+    assert r["enc_on"]["note"] == "C: EncryptionInProgress"
+    assert (r["mi_on"]["needed"], r["enc_off"]["needed"], r["re_on"]["needed"], r["ts"]["needed"]) == ("off", "off", "on", "")
+
+
+def test_a_backup_drive_is_another_disk_or_stick_with_a_file_system():
+    r = readings(r"""$v = @(
+  [pscustomobject]@{ DriveLetter = 'C'; FileSystemLabel = ''; FileSystem = 'NTFS'; DriveType = 'Fixed'; Size = 1000GB; SizeRemaining = 600GB },
+  [pscustomobject]@{ DriveLetter = 'E'; FileSystemLabel = 'BACKUP'; FileSystem = 'exFAT'; DriveType = 'Removable'; Size = 64GB; SizeRemaining = 57.2GB },
+  [pscustomobject]@{ DriveLetter = [char]0; FileSystemLabel = ''; FileSystem = 'FAT32'; DriveType = 'Fixed'; Size = 200MB; SizeRemaining = 100MB },
+  [pscustomobject]@{ DriveLetter = 'D'; FileSystemLabel = 'GAME'; FileSystem = 'UDF'; DriveType = 'CD-ROM'; Size = 4GB; SizeRemaining = 0 },
+  [pscustomobject]@{ DriveLetter = 'F'; FileSystemLabel = ''; FileSystem = ''; DriveType = 'Removable'; Size = 0; SizeRemaining = 0 })
+[pscustomobject]@{ with = @(Get-BackupDrives $v 'C:'); alone = @(Get-BackupDrives @($v[0], $v[2]) 'C:') } | ConvertTo-Json -Depth 4""")
+    assert r["with"] == [{"letter": "E", "label": "BACKUP", "free_gb": 57.2}] and r["alone"] == []
+
+
+def test_without_a_backup_drive_the_list_is_gray_under_the_red_line():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="0"/>'), (Get-TestSigning $true $true))
+$d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
+[pscustomobject]@{ none = @(Get-CheckLines $p @()); one = @(Get-CheckLines $p $d) } | ConvertTo-Json -Depth 4""")
+    none, one = r["none"], r["one"]
+    assert none[0] == {"text": "No drive connected, tool not available.", "color": "Red"}
+    settings = [line for line in none if line["text"][:1] in "1234" and line["text"]]
+    assert len(settings) == 4 and all(line["color"] == "DarkGray" for line in settings)
+    drive = {tag: [line for line in lines if line["text"].startswith("5")][0] for tag, lines in (("none", none), ("one", one))}
+    assert drive["none"]["color"] == "Red" and " off " in drive["none"]["text"] and "on by itself when a drive is connected" in drive["none"]["text"]
+    assert not any(line["color"] == "Red" for line in one)
+    assert drive["one"]["color"] == "Green" and " on " in drive["one"]["text"] and "E: BACKUP, 57.2 GB free" in drive["one"]["text"]
+    colors = {line["text"][0]: line["color"] for line in one if line["text"][:1] in "1234" and line["text"]}
+    assert colors == {"1": "Green", "2": "Green", "3": "Yellow", "4": "Gray"}       # the repair screen is off, and on is needed
+    assert "needed: on" in [line["text"] for line in one if line["text"].startswith("3")][0]
+
+
+def test_no_switch_works_without_a_backup_drive():
+    for call in ("Set-MemoryIntegrity 'on'", "Set-DriveEncryption 'off'", "Set-RepairScreen 'off'", "Set-TestSigning 'on' $false"):
+        said = switch(call, KIT_NOW="off", KIT_NEXT="off", KIT_RE="on", KIT_ENC="1")
+        assert "STOPPED: No drive connected, tool not available. Nothing changed." in said and "CALLS: []" in said and "KEY: \n" in said + "\n", call + said
+
+
+def test_a_switch_takes_on_or_off_only():
+    said = switch("Set-TestSigning 'maybe' $false", KIT_DRIVE="1")
+    assert "STOPPED: say on or off. Nothing changed." in said and "CALLS: []" in said
+
+
+def test_test_signing_goes_off_only_when_windows_can_still_load_the_driver():
+    off = "Set-TestSigning 'off' $false"
+    for env in ({}, {"KIT_SB": "on"}, {"KIT_POLICY": "good"}, {"KIT_SB": "on", "KIT_POLICY": "listed"}):
+        said = switch(off, KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on", **env)
+        assert "STOPPED: with test signing off, Windows would not load the GPU driver" in said and "CALLS: []" in said, said
+    said = switch(off, KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on", KIT_SB="on", KIT_POLICY="good")
+    assert "CALLS: [bcdedit.exe /set {current} testsigning off]" in said and "STOPPED" not in said and "forced past" not in said, said
+    assert "after: test signing is set off for the next start. Restart the board for it." in said and "To undo: reset-kit.ps1 test-signing on." in said
+    forced = switch("Set-TestSigning 'off' $true", KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on")
+    assert "CALLS: [bcdedit.exe /set {current} testsigning off]" in forced and "forced past: Secure Boot is not on." in forced
+
+
+def test_test_signing_goes_on_without_a_condition_and_not_twice():
+    said = switch("Set-TestSigning 'on' $false", KIT_DRIVE="1", KIT_NOW="off", KIT_NEXT="off")
+    assert "CALLS: [bcdedit.exe /set {current} testsigning on]" in said and "To undo: reset-kit.ps1 test-signing off." in said, said
+    again = switch("Set-TestSigning 'on' $false", KIT_DRIVE="1", KIT_NOW="off", KIT_NEXT="on")
+    assert "already. Nothing changed." in again and "CALLS: []" in again
+
+
+def test_memory_integrity_is_set_for_the_next_start():
+    on = switch("Set-MemoryIntegrity 'on'", KIT_DRIVE="1")
+    assert "KEY: 1" in on and "Windows may refuse the GPU driver" in on and "To undo: reset-kit.ps1 memory-integrity off." in on, on
+    off = switch("Set-MemoryIntegrity 'on'; Set-MemoryIntegrity 'off'", KIT_DRIVE="1")
+    assert "KEY: 0" in off and "after: memory integrity is set off for the next start." in off
+    assert "already. Nothing changed." in switch("Set-MemoryIntegrity 'off'", KIT_DRIVE="1")
+
+
+def test_the_repair_screen_switch_uses_windows_own_tool():
+    said = switch("Set-RepairScreen 'off'", KIT_DRIVE="1", KIT_RE="on")
+    assert "CALLS: [reagentc.exe /disable]" in said and "needs a Windows 11 USB stick" in said and "To undo: reset-kit.ps1 repair-screen on." in said, said
+    assert "CALLS: [reagentc.exe /enable]" in switch("Set-RepairScreen 'on'", KIT_DRIVE="1", KIT_RE="off")
+    assert "CALLS: []" in switch("Set-RepairScreen 'on'", KIT_DRIVE="1", KIT_RE="on")
+
+
+def test_drive_encryption_only_goes_off():
+    said = switch("Set-DriveEncryption 'on'", KIT_DRIVE="1")
+    assert "STOPPED: Drive encryption cannot be turned on here." in said and "Nothing changed." in said and "CALLS: []" in said
+    said = switch("Set-DriveEncryption 'off'", KIT_DRIVE="1", KIT_ENC="1")
+    assert "CALLS: [decrypt C:]" in said and "before: C: FullyEncrypted" in said, said
+    assert "off already. Nothing changed." in switch("Set-DriveEncryption 'off'", KIT_DRIVE="1")
+
+
+def test_the_policy_has_the_name_the_install_looks_for():
+    line = "$TrustPolicyName = 'BC-250 driver trust'"
+    assert line in SCRIPT.read_text(encoding="utf-8") and line in (ROOT / "install.ps1").read_text(encoding="utf-8")
+
+
+def test_checks_reads_this_computer_and_names_the_five_points():
+    done = kit("checks")
+    assert done.returncode in (0, 1), done.stdout + done.stderr
+    for name in ("Memory integrity", "Drive encryption", "Windows repair screen", "Test signing"):
+        assert name in done.stdout, name
+    assert ("Backup drive            on " in done.stdout) == (done.returncode == 0)
+    assert ("Backup drive            off " in done.stdout) == (done.returncode == 1)
+    assert ("No drive connected, tool not available." in done.stdout) == (done.returncode == 1)
+
+
+def test_a_choice_of_the_menu_asks_runs_or_only_explains():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
+$enc = @($p[0], (Get-DriveEncryption @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyEncrypted' })), $p[2], (Get-TestSigning $true $null))
+$d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
+$r = [ordered]@{}
+foreach ($a in '1', '2', '3', '4', '5', 's', 'w', 'r', '', 'q', 'x') { $r["drive_$a"] = Get-MenuAction $a $p $d; $r["none_$a"] = Get-MenuAction $a $p @() }
+$r.enc_2 = Get-MenuAction '2' $enc $d; $r.unknown_4 = Get-MenuAction '4' $enc $d
+$r | ConvertTo-Json -Depth 4""")
+    run_ = {k: (v["question"], v["arguments"]) for k, v in r.items() if v["kind"] == "run"}
+    assert run_ == {"drive_1": ("Memory integrity: switch it ON? This changes the board.", ["memory-integrity", "on"]),
+                    "drive_3": ("Windows repair screen: switch it OFF? This changes the board.", ["repair-screen", "off"]),
+                    "drive_4": ("Test signing: switch it OFF? This changes the board.", ["test-signing", "off"]),
+                    "drive_s": ("Save the board to E:\\bc250-reset? It changes nothing on the board.", ["save", "E:\\bc250-reset"]),
+                    "enc_2": ("Drive encryption: switch it OFF? This changes the board.", ["drive-encryption", "off"])}
+    # Drive encryption does not go on, and the backup drive is not turned by hand: both only explain themselves.
+    assert r["drive_2"]["kind"] == "message" and r["drive_2"]["text"].startswith("Drive encryption cannot be turned on here.")
+    assert r["drive_5"]["kind"] == "message" and "on by itself, because a drive is connected" in r["drive_5"]["text"]
+    assert r["none_5"]["kind"] == "message" and "cannot be turned by hand" in r["none_5"]["text"]
+    # Without a backup drive every switch and the save answer with the red line.
+    for key in ("none_1", "none_2", "none_3", "none_4", "none_s"):
+        assert (r[key]["kind"], r[key]["text"], r[key]["color"]) == ("message", "No drive connected, tool not available.", "Red"), key
+    assert r["unknown_4"]["kind"] == "message" and "could not be read" in r["unknown_4"]["text"]
+    assert {k: v["kind"] for k, v in r.items() if k[-1] in "wrq" or k.endswith("_")} == {
+        "drive_w": "way-back", "none_w": "way-back", "drive_r": "read", "none_r": "read", "drive_": "read", "none_": "read", "drive_q": "quit", "none_q": "quit"}
+    assert r["drive_x"]["text"] == "'X' is not in the list" and r["none_x"]["kind"] == "message"

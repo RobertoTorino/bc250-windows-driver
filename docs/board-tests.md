@@ -218,6 +218,42 @@ The files and the firewall rule stay. What the two commands print is also in `C:
 
 Then run `capture.ps1 after-reset -Reset -Hours 48`. It saves the logs that the reset left behind.
 
+## Check and switch the settings around a reset
+
+Five points decide whether the reset and a start without test signing can work.
+`reset-kit.ps1` reads all five, and it switches four of them. Open the list in an administrator PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File reset-kit.ps1 menu
+```
+
+The command `reset-kit.ps1 checks` prints the same five points and changes nothing.
+
+| Point | Needed | Switch | What else changes | Undo |
+| --- | --- | --- | --- | --- |
+| Memory integrity | off | `memory-integrity on` or `off` | With it on, Windows may refuse the GPU driver. | the other word |
+| Drive encryption | off | `drive-encryption off`, on only explains itself | Windows decrypts the drive, which can take hours. | in the Settings of Windows |
+| Windows' repair screen | on | `repair-screen on` or `off` | With it off, the way back from the repair screen needs a Windows 11 USB stick. | the other word |
+| Test signing | on, until our policy is active | `test-signing on` or `off` | With it off, Windows loads the GPU driver only with Secure Boot on and our policy active. | the other word |
+| Backup drive | on | none, it is on by itself when a drive is connected | | |
+
+Memory integrity and test signing change at the next restart. The list shows both states until then.
+
+A backup drive is a disk or a stick with a drive letter of its own. Without one the tool is not available.
+The list then shows the four settings in gray under the red line "No drive connected, tool not available."
+No switch works then, from the list or as a command.
+
+The switch `test-signing off` is refused in two cases: Secure Boot is not on, or the policy `BC-250 driver trust`
+is not listed as signed, enforced and authorized. Windows would not load the GPU driver at the next start then.
+With `-Force` the command turns test signing off all the same.
+
+Two switches of the list only explain themselves when you choose them.
+Drive encryption does not go on. An encrypted drive asks for its recovery key when the Secure Boot answer changes.
+The backup drive is the fifth switch, and nobody turns it. It is on when a drive is connected.
+
+Each switch prints what was, what is and its undo. It writes the same to `C:\bc250\logs`.
+Make a restore point before a switch.
+
 ## The way back when Windows does not start
 
 This is for a board with the Secure Boot answer of `bc250-sbl.efi` on.
