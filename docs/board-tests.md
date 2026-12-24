@@ -5,8 +5,8 @@
 # Board tests
 
 A test that freezes the board or stops a start leaves little behind by itself.
-Five scripts keep a record, bring the picture back, or prove what `remove` leaves. None of them is part of the
-install.
+Six scripts keep a record, bring the picture back, prove what `remove` leaves, or save the board before a reset.
+None of them is part of the install.
 
 | Script | Where it is | Where it runs |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ install.
 | `refresh-test.ps1` | the bundle's `board` folder | the board, over SSH from another PC |
 | `footprint.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
 | `capture.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
+| `reset-kit.ps1` | the bundle's `board` folder | the board, in an administrator PowerShell |
 
 ## Watch the board from another PC
 
@@ -163,3 +164,117 @@ A reading that fails is written down with its reason, and the capture goes on.
 The script reads the EFI partition by its volume name, so the partition gets no drive letter.
 
 A capture holds names and settings of the board. Read it before you share it.
+
+## Save the board before a reset
+
+Reset this PC removes the programs and their data, also with "Keep my files".
+`reset-kit.ps1` saves that data to another drive first. After the reset it puts the SSH server back.
+
+Before the reset, in an administrator PowerShell, in the bundle's `board` folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File reset-kit.ps1 save E:\bc250-reset
+```
+
+The run writes a folder `<time>-before-reset` there. It refuses a folder on the drive of Windows.
+It changes nothing on the board.
+
+| In the saved folder | What it holds |
+| --- | --- |
+| `driver-library`, `driver-settings`, `driver-data` | the three folders of the driver in `C:\ProgramData` |
+| `bc250` | `C:\bc250`, with its logs, backups and captures |
+| `suite-data`, `suite-settings` | the suite's folders in `%LOCALAPPDATA%` and `%APPDATA%` |
+| `ssh-server`, `ssh-user` | `C:\ProgramData\ssh` and your own `.ssh` folder |
+| `programs.txt` | the installed programs, to install them again |
+| `ssh-state.json`, `bitlocker.txt` | how the SSH server was set, and whether a drive is encrypted |
+| `way-back.txt` | the way back of the last section, to read without the board |
+| `manifest.json`, `save-log.txt` | every copied file with its size and SHA-256, and what the run printed |
+| `reset-kit.ps1`, `capture.ps1` | the two scripts, for after the reset |
+
+Every copy is checked against its file. A file that cannot be copied is listed, and the run ends with exit code 1.
+The command `reset-kit.ps1 check <saved folder>` checks the copies again later.
+
+The saved folder holds the board's SSH server keys and your allowed keys. Keep that drive to yourself.
+
+### Put the SSH server back after the reset
+
+The reset removes OpenSSH Server, so no other PC reaches the board.
+Run this in an administrator PowerShell, in the saved folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File reset-kit.ps1 ssh
+```
+
+This is what it changes:
+
+- It installs Windows' optional feature OpenSSH Server when it is missing. Windows downloads it.
+- It puts the saved files back in `C:\ProgramData\ssh`. A file that was there goes to `C:\bc250\backup\ssh-<time>` first.
+- It gives the private server keys and `administrators_authorized_keys` to the administrators and Windows only.
+- It puts back the files of your `.ssh` folder that are missing, and the default shell when one was set.
+- It starts the service `sshd`, sets it to start with Windows, and opens port 22 in the firewall.
+
+Nothing else stops working. The undo is `reset-kit.ps1 ssh-off`. It stops the service and sets it to start by hand.
+The files and the firewall rule stay. What the two commands print is also in `C:\bc250\logs`.
+
+Then run `capture.ps1 after-reset -Reset -Hours 48`. It saves the logs that the reset left behind.
+
+## The way back when Windows does not start
+
+This is for a board with the Secure Boot answer of `bc250-sbl.efi` on.
+The file `\EFI\bc250\secure.on` on the EFI partition is the switch. Delete it, and at the next start the board is
+a board without Secure Boot again. Nothing else has to change. This way back has not been tried on a board yet.
+
+The command `reset-kit.ps1 way-back` prints the steps below. `save` writes them to `way-back.txt` on the other drive.
+
+### From Windows' own repair screen
+
+1. Get to the blue repair screen. It comes by itself after Windows failed to start two or three times.
+   Else switch the board on, and hold its power button until it is off when the Windows logo shows.
+   Do that three times in a row. A Windows 11 USB stick with "Repair your computer" works too.
+2. Choose Troubleshoot, then Advanced options, then Command Prompt.
+   If it asks for a BitLocker recovery key, choose "Skip this drive". The EFI partition is not encrypted.
+3. Type these lines, each followed by Enter:
+
+    ```text
+    mountvol S: /s
+    del S:\EFI\bc250\secure.on
+    del S:\EFI\bc250\secure.once
+    dir S:\EFI\bc250
+    ```
+
+    "Could not find" after a `del` is fine. The list must show no `secure.on` and no `secure.once`.
+4. If `mountvol` gives an error, give the EFI partition its letter with `diskpart`, then type the lines of step 3:
+
+    ```text
+    diskpart
+    list volume
+    select volume <the number of the volume with Fs FAT32 and Info System>
+    assign letter=S
+    exit
+    ```
+
+5. Type `exit`, and choose Continue.
+
+### From a Linux USB stick
+
+Start the board from the stick and open a terminal. The second line is an example.
+Take the `vfat` partition of the board's own drive from the list that the first line prints.
+
+```bash
+lsblk -f
+sudo mount /dev/nvme0n1p1 /mnt
+sudo rm -f /mnt/EFI/bc250/secure.on /mnt/EFI/bc250/secure.once
+ls /mnt/EFI/bc250
+sudo umount /mnt
+```
+
+Take the stick out and restart.
+
+### After it
+
+Windows starts without Secure Boot. With test signing off it does not load the GPU driver then.
+The picture comes from Microsoft's basic display driver, at a low resolution. That is expected.
+Windows may ask for a BitLocker recovery key at that start. It is in your Microsoft account, at <https://aka.ms/myrecoverykey>.
+
+Then run `install.ps1 status` in the bundle's `sbl` folder, in an administrator PowerShell.
+It says what is on the EFI partition now. Change nothing more before that is read.

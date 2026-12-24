@@ -1,3 +1,15 @@
+Changelog: 24-12-2026 08:54:29
+
+Added. Build 4 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 4, so the next release is `v0.7.216.122-bc250.4`.
+
+Changelog: 24-12-2026 08:44:39
+
+Added. `tools/board/reset-kit.ps1`, for a reset of Windows on the board. `save` copies what the reset removes to another drive and checks every copy: the driver's three folders, `C:\bc250`, the suite's data and settings, and the SSH folders. `ssh` puts OpenSSH Server back after the reset with its saved keys and settings, and `ssh-off` undoes it. `way-back` prints how to delete `secure.on` when Windows does not start, from Windows' repair screen or from a Linux USB stick. The bundle carries the script in `board`. The wiki page Board tests has a section for the script and one for the way back.
+
+Changelog: 24-12-2026 08:34:26
+
+Fixed. `bc250-sbl/tools/secure-keys.ps1 status` stopped with an error when the drive of a backup was not connected. It now says "(not reachable now)" behind that backup, and the backup still counts.
+
 Changelog: 24-12-2026 08:00:46
 
 Added. Build 3 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 3, so the next release is `v0.7.216.122-bc250.3`.

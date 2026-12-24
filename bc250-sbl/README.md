@@ -227,6 +227,19 @@ a password manager.
 `test\secure-keys_test.ps1` runs the whole way with keys of its own and removes them at the end. It reads the
 files back with the functions of `board\install.ps1`.
 
+### The way back when Windows does not start
+
+The file `\EFI\bc250\secure.on` is the switch. Without it the board is a board without Secure Boot at the next start.
+From the Command Prompt of Windows' repair screen:
+
+```text
+mountvol S: /s
+del S:\EFI\bc250\secure.on
+```
+
+The whole way is on the wiki page Board tests of the driver repository, also from a Linux USB stick.
+The command `tools\board\reset-kit.ps1 way-back` prints it. It has not been tried on a board yet.
+
 ## More
 
 [docs/process.md](docs/process.md) has what is wrong in the BIOS, how the program works, how it was tested and the

@@ -119,6 +119,12 @@ try {
     Check 'backup: a wrong password does not open it' ((Throws { Get-PfxData -FilePath (Join-Path $tmp 'backup\bc250-secure-boot-KEK.pfx') -Password (ConvertTo-SecureString 'another' -AsPlainText -Force) }) -ne 'no error') $true
     Check 'backup: it is written down' "$(@((Read-Record).backups).Count) $(@((Read-Record).backups)[0].kek)" "1 $($kek.Thumbprint)"
     Check 'status: ready' @(Show-Status)[-1] 'ready for the board: yes'
+    # the backup's drive is unplugged: a drive letter that does not exist
+    $letter = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
+    $rec = Read-Record; @($rec.backups)[0].folder = $letter + ':\keys\backup'; Save-Record $rec
+    $out = @(Show-Status)
+    Check 'status: a backup on a drive that is not connected is named as such' @($out | Where-Object { $_ -like "backup of these keys: *, in $($letter):\keys\backup (not reachable now)" }).Count 1
+    Check 'status: and it still counts' $out[-1] 'ready for the board: yes'
   }
 } finally {
   foreach ($c in @(Get-ChildItem $Store | Where-Object { $_.Subject -like "*$tag" })) { Remove-Item -LiteralPath (Join-Path $Store $c.Thumbprint) -DeleteKey -ErrorAction SilentlyContinue }

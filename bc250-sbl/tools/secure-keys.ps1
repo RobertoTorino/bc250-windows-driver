@@ -255,7 +255,7 @@ function Show-Status {
     if ($kek -and $rec.policy_kek -ne $kek.Thumbprint) { "the policy was signed with another KEK, $($rec.policy_kek)"; $need += "a policy signed with the present KEK ('policy')" }
   } else { 'policy: not made'; $need += "the policy ('policy')" }
   $mine = @(@($(if ($rec) { $rec.backups })) | Where-Object { $_ -and $pk -and $kek -and $_.pk -eq $pk.Thumbprint -and $_.kek -eq $kek.Thumbprint })
-  if ($mine.Count) { foreach ($b in $mine) { "backup of these keys: $($b.time), in $($b.folder)" + $(if (Test-Path -LiteralPath (Join-Path $b.folder 'bc250-secure-boot-KEK.pfx')) { '' } else { ' (not reachable now)' }) } }
+  if ($mine.Count) { foreach ($b in $mine) { "backup of these keys: $($b.time), in $($b.folder)" + $(if ([IO.File]::Exists([IO.Path]::Combine([string]$b.folder, 'bc250-secure-boot-KEK.pfx'))) { '' } else { ' (not reachable now)' }) } }
   else { 'backup of these keys: none'; $need += "a backup of the private keys ('backup <folder>')" }
   "ready for the board: " + $(if ($need.Count) { "NO, missing: $($need -join '; ')" } else { 'yes' })
 }
