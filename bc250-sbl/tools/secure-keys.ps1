@@ -16,8 +16,8 @@
 #       <key folder>\board as {identifier}.cip. The identifier is made once and kept, the version counts up.
 #       -Bundle checks that the driver's certificate is the one that signed that bundle.
 #   powershell -ExecutionPolicy Bypass -File secure-keys.ps1 backup <folder>
-#       asks for a password and writes both keys, private halves included, to the folder as two .pfx files, with
-#       the public files beside them. It reads the two files back to check them. Name a folder on another drive.
+#       asks for a password and writes the PK, the KEK and the driver's signing key, private halves included, to the
+#       folder as .pfx files, with the public files beside them. It reads each file back. Name another drive.
 # The private keys stay in the certificate store and in the backups. The key folder, C:\Projects\keys\bc250-secure-boot
 # unless -KeyDir names another, is outside every repository: the script refuses a folder inside one. The folder
 # <key folder>\board holds public files only, and is what goes to the board for board\install.ps1 keys and policy.
@@ -201,13 +201,16 @@ function Invoke-Policy {
   "For the board: board\install.ps1 policy <that file, copied to the board>"
 }
 
-# Writes both keys with their private halves to $Folder, under $Password, and reads them back.
+# Writes the PK, the KEK and the driver's signing key with their private halves to $Folder, under $Password, and
+# reads them back. Without the driver's key no new driver can be signed for a board that trusts its certificate.
 function Export-KeyBackup([string]$Folder, [securestring]$Password) {
   if (Test-InsideRepository $Folder) { throw "the folder $Folder lies in a git repository. Nothing changed." }
   $pk = Get-StoreCert $PkSubject; $kek = Get-StoreCert $KekSubject
   if (-not $pk -or -not $kek) { throw "the PK or the KEK is not in this user's certificate store. Run 'keys' first. Nothing changed." }
+  $drv = Get-StoreCert $DriverSubject
+  if (-not $drv) { throw "the driver's signing certificate ($DriverSubject) is not in this user's certificate store with its private key: build the driver on this computer first. Nothing changed." }
   New-Item -ItemType Directory -Force $Folder | Out-Null
-  foreach ($k in @(@('PK', $pk), @('KEK', $kek))) {
+  foreach ($k in @(@('PK', $pk), @('KEK', $kek), @('driver', $drv))) {
     $f = Join-Path $Folder "bc250-secure-boot-$($k[0]).pfx"
     Export-PfxCertificate -Cert $k[1] -FilePath $f -Password $Password | Out-Null
     $back = @((Get-PfxData -FilePath $f -Password $Password).EndEntityCertificates)
@@ -220,14 +223,15 @@ function Export-KeyBackup([string]$Folder, [securestring]$Password) {
     if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $Folder (Split-Path -Leaf $extra)) -Force }
   }
   $rec = Read-Record
-  $rec.backups = @(@($rec.backups) + [pscustomobject]@{ time = (Get-Date).ToString('dd-MM-yyyy HH:mm:ss'); folder = [IO.Path]::GetFullPath($Folder); pk = $pk.Thumbprint; kek = $kek.Thumbprint })
+  $rec.backups = @(@($rec.backups) + [pscustomobject]@{ time = (Get-Date).ToString('dd-MM-yyyy HH:mm:ss'); folder = [IO.Path]::GetFullPath($Folder); pk = $pk.Thumbprint; kek = $kek.Thumbprint; driver = $drv.Thumbprint })
   Save-Record $rec
   "Keep the password in a password manager. Without the KEK's private key the policy on a board can never be replaced."
+  "Without the driver's private key no new driver can be signed for a board with this policy."
 }
 function Invoke-Backup([string]$Folder) {
   Assert-KeyDir
   if (-not $Folder) { throw "give the folder for the backup, on another drive. Nothing changed." }
-  $one = Read-Host 'Password for the two key files' -AsSecureString; $two = Read-Host 'The same password once more' -AsSecureString
+  $one = Read-Host 'Password for the key files' -AsSecureString; $two = Read-Host 'The same password once more' -AsSecureString
   $a = (New-Object Net.NetworkCredential '', $one).Password; $b = (New-Object Net.NetworkCredential '', $two).Password
   if (-not $a) { throw 'an empty password. Nothing changed.' }
   if ($a -cne $b) { throw 'the two passwords differ. Nothing changed.' }
@@ -255,7 +259,8 @@ function Show-Status {
     if ($kek -and $rec.policy_kek -ne $kek.Thumbprint) { "the policy was signed with another KEK, $($rec.policy_kek)"; $need += "a policy signed with the present KEK ('policy')" }
   } else { 'policy: not made'; $need += "the policy ('policy')" }
   $mine = @(@($(if ($rec) { $rec.backups })) | Where-Object { $_ -and $pk -and $kek -and $_.pk -eq $pk.Thumbprint -and $_.kek -eq $kek.Thumbprint })
-  if ($mine.Count) { foreach ($b in $mine) { "backup of these keys: $($b.time), in $($b.folder)" + $(if ([IO.File]::Exists([IO.Path]::Combine([string]$b.folder, 'bc250-secure-boot-KEK.pfx'))) { '' } else { ' (not reachable now)' }) } }
+  if ($mine.Count) { foreach ($b in $mine) { "backup of these keys: $($b.time), in $($b.folder)" + $(if ([IO.File]::Exists([IO.Path]::Combine([string]$b.folder, 'bc250-secure-boot-KEK.pfx'))) { '' } else { ' (not reachable now)' }) + $(if ($drv -and $b.driver -ne $drv.Thumbprint) { ", WITHOUT the driver's signing key" }) }
+    if ($drv -and -not @($mine | Where-Object { $_.driver -eq $drv.Thumbprint }).Count) { $need += "a backup that holds the driver's signing key ('backup <folder>')" } }
   else { 'backup of these keys: none'; $need += "a backup of the private keys ('backup <folder>')" }
   "ready for the board: " + $(if ($need.Count) { "NO, missing: $($need -join '; ')" } else { 'yes' })
 }

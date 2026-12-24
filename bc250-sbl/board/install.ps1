@@ -27,8 +27,11 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1 status
 #       shows the boot entries, the boot order, the files on the EFI partition, the Secure Boot answer and the
 #       start log of the last 16 starts. It changes nothing.
+#   powershell -ExecutionPolicy Bypass -File install.ps1 tidy
+#       deletes the files this program had under its former name, bc250acpi, from \EFI\bc250. Each one is kept
+#       in C:\bc250\backup first. A file that a boot entry still starts is left alone.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 remove
-#       deletes both entries, its own files in \EFI\bc250, the keys, the guard variable of the core unlock and
+#       deletes both entries, its own files in \EFI\bc250, those of its former name, the keys, the guard variable of the core unlock and
 #       the start log. The folder goes only when nothing else is in it: the GPU driver's installer keeps files
 #       there too. It turns highestmode off again when persist turned it on. A Windows policy stays: policy-remove.
 # Nothing is written to the BIOS flash: only UEFI boot variables and Windows' boot configuration (through bcdedit), and
@@ -41,6 +44,8 @@ $Label = 'BC-250 ACPI fix'; $TestLabel = 'BC-250 ACPI fix (test)'
 $Path = '\EFI\bc250\bc250-sbl.efi'; $TestPath = '\EFI\bc250\bc250-sbl-test.efi'; $HighestMark = '\EFI\bc250\highestmode.set'
 # The files of this program and its script in \EFI\bc250. remove deletes these and nothing else.
 $Own = @('bc250-sbl.efi', 'bc250-sbl-test.efi', 'bc250-sbl-previous.efi', 'cores.on', 'highestmode.set', 'vram.mb', 'vram.txt', 'secure.on', 'secure.once')
+# The program's files under its former name, bc250acpi. Nothing writes them anymore: tidy and remove delete them.
+$Former = @('bc250acpi.efi', 'bc250acpi-test.efi', 'bc250acpi-previous.efi')
 # The Secure Boot answer: its two switches, its keys, and the Windows policy with the list of the policies placed here.
 $SecureOn = '\EFI\bc250\secure.on'; $SecureOnce = '\EFI\bc250\secure.once'
 $KeysDir = '\EFI\bc250\keys'; $KeyNames = @('pk.esl', 'kek.esl', 'db.esl', 'dbx.esl')
@@ -193,6 +198,22 @@ function Get-Hash { param([string]$f) if (Test-Path -LiteralPath $f -PathType Le
 function Save-Copy { param([string]$File, [string]$BackupDir)
   New-Item -ItemType Directory -Force $BackupDir | Out-Null
   Copy-Item -LiteralPath $File -Destination (Join-Path $BackupDir (Split-Path -Leaf $File)) -Force
+}
+# The files of the former name that are in \EFI\bc250, each with whether a boot entry still starts it.
+function Get-Former { param([string]$Root, $Blocks)
+  foreach ($n in $Former) { $f = "$Root\EFI\bc250\$n"
+    if (Test-Path -LiteralPath $f -PathType Leaf) { [pscustomobject]@{ Name = $n; File = $f; Used = [bool]@($Blocks | Where-Object { $_.Path -ieq "\EFI\bc250\$n" }).Count } } }
+}
+# Deletes them, each after a checked copy in $BackupDir. A file that a boot entry starts stays.
+function Remove-Former { param([string]$Root, $Blocks, [string]$BackupDir)
+  $found = @(Get-Former $Root $Blocks)
+  if (-not $found.Count) { 'no file of the former name bc250acpi in \EFI\bc250'; return }
+  foreach ($x in $found) {
+    if ($x.Used) { "\EFI\bc250\$($x.Name) stays: a boot entry still starts it"; continue }
+    $hash = Get-Hash $x.File; Save-Copy $x.File $BackupDir
+    if ((Get-Hash (Join-Path $BackupDir $x.Name)) -ne $hash) { throw "the copy of $($x.Name) in $BackupDir differs from the file. It was not deleted." }
+    Remove-Item -LiteralPath $x.File -Force; "deleted \EFI\bc250\$($x.Name) (kept in $BackupDir, $hash)"
+  }
 }
 # The key files in a folder: their names with the number of signatures in each.
 function Get-KeyCounts { param([string]$Dir)
@@ -460,7 +481,7 @@ function Stop-Log {
   } catch { }
 }
 
-if ($Action -in 'test', 'persist', 'vram', 'cores-on', 'cores-off', 'status', 'remove', 'keys', 'keys-remove', 'secure-once', 'secure-on', 'secure-off', 'policy', 'policy-remove') { Start-Log }
+if ($Action -in 'test', 'persist', 'vram', 'cores-on', 'cores-off', 'status', 'tidy', 'remove', 'keys', 'keys-remove', 'secure-once', 'secure-on', 'secure-off', 'policy', 'policy-remove') { Start-Log }
 try {
 switch ($Action) {
 'test' {
@@ -594,6 +615,8 @@ switch ($Action) {
   Show-Firmware (Get-Firmware)
   "EFI partition, \EFI\bc250:"
   Use-Esp { param($esp) if (Test-Path "$esp\EFI\bc250") { Get-ChildItem "$esp\EFI\bc250" | ForEach-Object { "  {0,-26} {1,7}  {2}" -f $_.Name, $_.Length, (Get-Hash $_.FullName) } } else { '  (no such folder)' } }
+  $fw = @(Get-Firmware)
+  Use-Esp { param($esp) @(Get-Former $esp $fw) | ForEach-Object { "  $($_.Name): the program's former name, " + $(if ($_.Used) { 'still started by a boot entry' } else { "not used. 'install.ps1 tidy' deletes it" }) } }
   $st = Get-Status
   "this start went through: $($st.Entry)"
   "status of this start: " + $(if ($st.Line) { $st.Line } else { 'none: it did not go through bc250-sbl.efi' })
@@ -607,13 +630,20 @@ switch ($Action) {
     if (Test-Path "$esp\EFI\bc250\vram.mb") { "VRAM split asked for the next start: $((Get-Content "$esp\EFI\bc250\vram.mb" -Raw).Trim()) MB" }
     if (Test-Path "$esp\EFI\bc250\vram.txt") { "last VRAM split request: $((Get-Content "$esp\EFI\bc250\vram.txt" -Raw).Trim())" } }
 }
+'tidy' {
+  Assert-Ready
+  $fw = @(Get-Firmware); $dir = Join-Path 'C:\bc250\backup' ("former-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  Use-Esp { param($esp) Remove-Former $esp $fw $dir }
+  "No boot entry used these files, so no start changes. To put one back: copy it from the backup folder to \EFI\bc250."
+}
 'remove' {
   Assert-Ready; Backup-Bcd
   Remove-Entries $TestLabel; Remove-Entries $Label
   if (Use-Esp { param($esp) Test-Path "$esp$HighestMark" }) {
     Invoke-Bcd @('/deletevalue', '{globalsettings}', 'highestmode') | Out-Null; 'turned off the boot option highestmode, which persist had turned on' }
-  $keep = New-BackupDir
+  $keep = New-BackupDir; $left = @(Get-Firmware)
   Use-Esp { param($esp) $dir = "$esp\EFI\bc250"
+    if (@(Get-Former $esp $left).Count) { Remove-Former $esp $left $keep }
     if (Test-Path -LiteralPath "$esp$KeysDir") { Remove-Keys $esp $keep }
     $ids = @(Read-PolicyList $esp)
     if ($ids.Count) { "A Windows policy placed by this script is still there ($($ids -join ', ')). It stays, with \EFI\bc250\policy.txt, until 'install.ps1 policy-remove'." }
@@ -628,6 +658,6 @@ switch ($Action) {
   Show-Firmware (Get-Firmware)
   "The next start is plain Windows: the BIOS's own processor tables, 6 cores after the board has been without power."
 }
-default { Get-Content $MyInvocation.MyCommand.Path -TotalCount 37 | Select-Object -Skip 1; exit 1 }
+default { Get-Content $MyInvocation.MyCommand.Path -TotalCount 40 | Select-Object -Skip 1; exit 1 }
 }
 } finally { Stop-Log }

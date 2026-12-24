@@ -80,6 +80,18 @@ and `cores-off` switch the 8-core unlock below. The commands `keys`, `secure-onc
 and its handling of the keys, the switches and the policy are tested by `test\install_test.ps1`, on any Windows. The steps by hand are in [docs/process.md](docs/process.md),
 sections 10 and 12.
 
+### Files of the former name
+
+Before 23-12-2026 the program's file was named `bc250acpi.efi`. On a board that had it, `persist` points the boot
+entry to `bc250-sbl.efi`. The files `bc250acpi.efi` and `bc250acpi-previous.efi` then stay in `\EFI\bc250`, and
+nothing uses them.
+
+| Command | What it changes | How to undo |
+|---|---|---|
+| `tidy` | Deletes the files of the former name from `\EFI\bc250`. A file that a boot entry still starts stays | Each file is kept in `C:\bc250\backup\former-<time>` first. Copy it back to `\EFI\bc250` |
+
+`status` names such a file and says whether a boot entry starts it. `remove` deletes them too.
+
 ## The 8-core unlock
 
 Version 0.2.0 can also unlock the two cores that the BIOS leaves off, before the operating system starts. It is off
@@ -204,7 +216,7 @@ powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 status           
 | `keys` | Makes the certificates `CN=BC-250 Secure Boot PK` and `CN=BC-250 Secure Boot KEK` in your user's certificate store, RSA 2048, for 15 years. Windows keeps a copy without the key among the intermediate certificates. A key that is there is never made again | Delete the two certificates in `certmgr.msc`. Do that only while no board has taken a policy |
 | `lists` | Writes the three key lists to `board\keys` in the key folder | Delete the files |
 | `policy` | Writes `policy\policy.xml` and the signed `board\{identifier}.cip` in the key folder | Delete the files. The identifier and the version stay in `record.json` |
-| `backup <folder>` | Writes both keys with their private halves to the folder, as two `.pfx` files under your password | Delete the files |
+| `backup <folder>` | Writes the PK, the KEK and the driver's signing key with their private halves to the folder, as three `.pfx` files under your password | Delete the files |
 
 The key folder is `C:\Projects\keys\bc250-secure-boot`, beside the driver's signing key. The script refuses a key
 folder or a backup folder inside a git repository. The folder `board` in it holds public files only. Copy it to the

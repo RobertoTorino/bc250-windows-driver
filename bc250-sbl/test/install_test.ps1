@@ -260,6 +260,20 @@ try {
   Check 'keys remove: they are kept' (@(Get-ChildItem (Join-Path $keep 'k') | ForEach-Object Name) -join '|') 'db.esl|kek.esl|pk.esl'
   Check 'keys remove: nothing left to remove' (@(Remove-Keys $root $keep) -join '|') 'no keys in \EFI\bc250\keys'
   Check 'files: the program is untouched' (Get-SecureFiles $root).Knows $true
+
+  # the files of the program's former name
+  [IO.File]::WriteAllText("$root\EFI\bc250\bc250acpi.efi", 'old'); [IO.File]::WriteAllText("$root\EFI\bc250\bc250acpi-previous.efi", 'older')
+  $entries = @(ConvertFrom-Bcd $english); $started = @(ConvertFrom-Bcd ($english -replace 'bc250-sbl-test\.efi', 'BC250ACPI.EFI'))
+  Check 'former: both are found, and no entry starts them' (@(Get-Former $root $entries | ForEach-Object { "$($_.Name)=$($_.Used)" }) -join '|') 'bc250acpi.efi=False|bc250acpi-previous.efi=False'
+  $out = @(Remove-Former $root $started (Join-Path $keep 'f1'))
+  Check 'former: a file that a boot entry starts stays' "$(Test-Path "$root\EFI\bc250\bc250acpi.efi") $(Test-Path "$root\EFI\bc250\bc250acpi-previous.efi")" 'True False'
+  Check 'former: it says why' $out[0] '\EFI\bc250\bc250acpi.efi stays: a boot entry still starts it'
+  Check 'former: the deleted one is kept' ([IO.File]::ReadAllText((Join-Path $keep 'f1\bc250acpi-previous.efi'))) 'older'
+  $out = @(Remove-Former $root $entries (Join-Path $keep 'f2'))
+  Check 'former: without the entry it goes too' (Test-Path "$root\EFI\bc250\bc250acpi.efi") $false
+  Check 'former: it says where the copy is' ($out[0] -like 'deleted \EFI\bc250\bc250acpi.efi (kept in *') $true
+  Check 'former: the program of today stays' (Test-Path "$root\EFI\bc250\bc250-sbl.efi") $true
+  Check 'former: nothing left' (@(Remove-Former $root $entries $keep) -join '|') 'no file of the former name bc250acpi in \EFI\bc250'
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($fail) { "$fail FAILED"; exit 1 } else { 'ALL OK' }

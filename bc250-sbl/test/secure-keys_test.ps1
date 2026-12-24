@@ -113,12 +113,20 @@ try {
     $pw = ConvertTo-SecureString 'for this selftest only' -AsPlainText -Force
     Check 'backup: refused in a repository' ((Throws { Export-KeyBackup (Join-Path $tmp 'repo\backup') $pw }) -like '*lies in a git repository. Nothing changed.') $true
     $out = @(Export-KeyBackup (Join-Path $tmp 'backup') $pw)
-    Check 'backup: both files read back' @($out | Where-Object { $_ -like '*.pfx: reads back with the password, thumbprint *, with its private key' }).Count 2
+    Check 'backup: the three files read back' @($out | Where-Object { $_ -like '*.pfx: reads back with the password, thumbprint *, with its private key' }).Count 3
+    $back = @((Get-PfxData -FilePath (Join-Path $tmp 'backup\bc250-secure-boot-driver.pfx') -Password $pw).EndEntityCertificates)[0]
+    Check 'backup: the driver file holds the signing key of the driver' "$($back.Thumbprint) $($back.HasPrivateKey)" "$($drv.Thumbprint) True"
     $back = @((Get-PfxData -FilePath (Join-Path $tmp 'backup\bc250-secure-boot-KEK.pfx') -Password $pw).EndEntityCertificates)[0]
     Check 'backup: the KEK file holds the KEK with its private key' "$($back.Thumbprint) $($back.HasPrivateKey)" "$($kek.Thumbprint) True"
     Check 'backup: a wrong password does not open it' ((Throws { Get-PfxData -FilePath (Join-Path $tmp 'backup\bc250-secure-boot-KEK.pfx') -Password (ConvertTo-SecureString 'another' -AsPlainText -Force) }) -ne 'no error') $true
-    Check 'backup: it is written down' "$(@((Read-Record).backups).Count) $(@((Read-Record).backups)[0].kek)" "1 $($kek.Thumbprint)"
+    Check 'backup: it is written down' "$(@((Read-Record).backups).Count) $(@((Read-Record).backups)[0].kek) $(@((Read-Record).backups)[0].driver)" "1 $($kek.Thumbprint) $($drv.Thumbprint)"
     Check 'status: ready' @(Show-Status)[-1] 'ready for the board: yes'
+    # a backup made before the driver's key was in it
+    $rec = Read-Record; $kept = @($rec.backups)[0].driver; @($rec.backups)[0].driver = ''; Save-Record $rec
+    $out = @(Show-Status)
+    Check 'status: a backup without the driver key is named as such' @($out | Where-Object { $_ -like "backup of these keys: *, WITHOUT the driver's signing key" }).Count 1
+    Check 'status: and it does not count' ($out[-1] -like "ready for the board: NO, missing: a backup that holds the driver's signing key*") $true
+    $rec = Read-Record; @($rec.backups)[0].driver = $kept; Save-Record $rec
     # the backup's drive is unplugged: a drive letter that does not exist
     $letter = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
     $rec = Read-Record; @($rec.backups)[0].folder = $letter + ':\keys\backup'; Save-Record $rec

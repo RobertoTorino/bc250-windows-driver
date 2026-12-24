@@ -1,3 +1,17 @@
+Changelog: 24-12-2026 14:23:18
+
+Added. Build 6 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 6, so the next release is `v0.7.216.122-bc250.6`.
+
+Changelog: 24-12-2026 13:46:02
+
+Added. `reset-kit.ps1 holds` checks a board after a start or a change. Ten lines say whether it works as before: bc250-sbl, the threads, the GPU driver, 38 CUs, the clock limit, the memory split, the picture, sound and the devices. Nine lines say whether anything is left of an older install. It ends with 1 when a line is open or was not read. The menu shows it with H.
+
+Added. `reset-kit.ps1 sound` plays three beeps on Windows' default output and measures the signal there. It says whether that output is the GPU's, whether it is muted, and whether it carried the tone. It cannot hear, so it asks you to listen. The menu shows it with P.
+
+Added. `secure-keys.ps1 backup` also saves the driver's signing key, as a third `.pfx` file. `status` names a backup that lacks it, and then says the keys are not ready for the board. Without that key no new driver can be signed for a board that trusts its certificate.
+
+Added. `install.ps1 tidy` of bc250-sbl deletes the program's files of its former name from the EFI partition, each after a copy in `C:\bc250\backup`. `status` names them, and `remove` deletes them too.
+
 Changelog: 24-12-2026 13:04:52
 
 Fixed. `bc250-sbl.efi` says version 0.3.0. The program with the Secure Boot answer still said 0.2.2, like the one before it, so a status line could not tell the two apart. Only the version text changed. A new test, `tools/tests/test_sbl_version.py`, fails when the program in `bc250-sbl/board` does not say the version of its source.

@@ -4,6 +4,7 @@ server back. No command of the SSH part reaches this computer: each one is repla
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -493,3 +494,183 @@ $d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
 def test_test_signing_stays_on_when_this_windows_cannot_take_the_policy():
     said = switch("Set-TestSigning 'off' $false", KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on", KIT_SB="on", KIT_POLICY="good", KIT_EDITION="Core")
     assert "STOPPED: with test signing off, Windows would not load the GPU driver" in said and "Windows 11 Home 26H2, build 26300.1 does not take our policy" in said and "CALLS: []" in said, said
+
+
+# ---- does the board still hold ------------------------------------------------------------------------------------
+# Every line is judged from readings made up here. One reading changes per case, so each line is shown to open by
+# its own reading and by no other.
+HOLDS = r"""$line = 'version=0.3.0 bc250=1 already=0 pm=1 stub=1 dropped=1 pstates=8 cpus=16 c2=0x414 err=0x0 cores=already mask=0xFF>0x100 smu=0x100 guard=0 found=0 vram=off uma=8192'
+$entries = @([pscustomobject]@{ path = '\EFI\BC250\BC250-SBL.EFI'; there = $true }, [pscustomobject]@{ path = '\EFI\MICROSOFT\BOOT\BOOTMGFW.EFI'; there = $true })
+function Board($Change) {
+  $r = @{ sbl_line = $line; bundle_facts = [pscustomobject]@{ sys_hash = 'cc'; thumbprint = 'CD9A'; sbl_hash = 'bb'; sbl_version = '0.3.0' }; installed = [pscustomobject]@{ version = '0.7.216.122-bc250.5'; sys_hash = 'cc' }
+          esp = $true; esp_files = @('bc250-sbl.efi', 'bc250-sbl-previous.efi', 'cores.on', 'keys\pk.esl', 'policy.txt'); sbl_hash = 'BB'; boot_entries = $entries; threads = 16
+          gpu = 'BC-250 GPU (bc250-windows-driver) 40.7.216.122'; gpu_status = 'OK'; gpu_service = 'Running'; gpu_hash = 'CC'; cus = 38; gpu_limit = 1800
+          picture = [pscustomobject]@{ width = 1920; height = 1080; hertz = 60 }; sound = [pscustomobject]@{ device = 'OK'; outputs = @('Digital Output (High Definition Audio Device)'); driver = $true }
+          problems = @('Standard PS/2 Keyboard', 'Microsoft PS/2 Mouse', 'PCI Encryption/Decryption Controller'); gpu_packages = @('bc250kmd.inf 40.7.216.122'); certificates = @('CD9A', 'CD9A')
+          dead_services = @(); dead_programs = @(); dead_startup = @(); dead_rules = @(); pending = '' }
+  foreach ($e in $Change.GetEnumerator()) { $r[$e.Key] = $e.Value }
+  [pscustomobject]$r
+}
+$snd = { param($device, $outputs, $driver) [pscustomobject]@{ device = $device; outputs = $outputs; driver = $driver } }
+$cases = [ordered]@{ good = @{}
+  sbl_error = @{ sbl_line = $line.Replace('err=0x0', 'err=0x3') }; no_sbl = @{ sbl_line = '' }; older_sbl = @{ sbl_line = $line.Replace('0.3.0', '0.2.2') }; other_sbl_file = @{ sbl_hash = 'ZZ' }
+  twelve_threads = @{ threads = 12 }; no_tables = @{ sbl_line = $line.Replace('stub=1', 'stub=0') }
+  device_error = @{ gpu_status = 'Error' }; service_stopped = @{ gpu_service = 'Stopped' }; other_driver_file = @{ gpu_hash = 'DD' }; no_record = @{ installed = $null }
+  bundle_newer = @{ bundle_facts = [pscustomobject]@{ sys_hash = 'ee'; thumbprint = 'CD9A'; sbl_hash = 'bb'; sbl_version = '0.3.0' } }
+  thirty_cus = @{ cus = 30 }; cus_unread = @{ cus = $null }; limit_2000 = @{ gpu_limit = 2000 }; limit_unread = @{ gpu_limit = $null }; memory_4096 = @{ sbl_line = $line.Replace('uma=8192', 'uma=4096') }
+  picture_720 = @{ picture = [pscustomobject]@{ width = 1280; height = 720; hertz = 60 } }; picture_30hz = @{ picture = [pscustomobject]@{ width = 1920; height = 1080; hertz = 30 } }; picture_unread = @{ picture = $null }
+  no_output = @{ sound = (& $snd 'OK' @() $true) }; no_sound_device = @{ sound = (& $snd '' @('x') $true) }; sound_driver_off = @{ sound = (& $snd 'OK' @('x') $false) }; sound_log_unread = @{ sound = (& $snd 'OK' @('x') $null) }
+  new_problem = @{ problems = @('Standard PS/2 Keyboard', 'USB Composite Device') }; no_problem = @{ problems = @() }; problems_unread = @{ problems = $null }
+  old_efi_file = @{ esp_files = @('bc250-sbl.efi', 'bc250acpi.efi', 'bc250acpi-previous.efi') }; no_esp = @{ esp = $false; esp_files = $null; boot_entries = $null }
+  test_entry = @{ boot_entries = @($entries) + @([pscustomobject]@{ path = '\EFI\bc250\bc250-sbl-test.efi'; there = $true }) }; entry_file_gone = @{ boot_entries = @($entries[0], [pscustomobject]@{ path = '\EFI\old\old.efi'; there = $false }) }
+  no_entry_of_ours = @{ boot_entries = @($entries[1]) }
+  two_gpu_drivers = @{ gpu_packages = @('bc250kmd.inf 40.7.216.122', 'u0409671.inf 31.0.21921.1000') }; no_gpu_driver = @{ gpu_packages = @() }; amd_gpu_driver = @{ gpu_packages = @('u0409671.inf 31.0.21921.1000') }
+  older_certificate = @{ certificates = @('CD9A', 'BEEF') }; no_certificate = @{ certificates = @() }
+  dead_service = @{ dead_services = @('Rockstar Service') }; dead_program = @{ dead_programs = @('AMD_Chipset_Drivers') }; dead_startup = @{ dead_startup = @('GalaxyClient (starts with Windows)') }
+  dead_rule = @{ dead_rules = @('rottr.exe') }; restart_waits = @{ pending = '2 file change(s)' }; outside_a_bundle = @{ bundle_facts = $null } }
+$out = [ordered]@{}
+foreach ($name in $cases.Keys) {
+  $h = Get-Holds (Board $cases[$name])
+  $out[$name] = [pscustomobject]@{ open = $h.open; unread = $h.unread; total = $h.total; marks = (@($h.sections | ForEach-Object { (@($_.checks | ForEach-Object { if ($null -eq $_.done) { '?' } elseif ($_.done) { 'x' } else { '.' } }) -join '') }) -join ' ') }
+}
+$out.good_lines = @(Get-HoldLines (Get-Holds (Board @{})) | ForEach-Object { $_.text })
+$out.old_lines = @(Get-HoldLines (Get-Holds (Board $cases.old_efi_file)) | ForEach-Object { $_.text })
+$out.unread_lines = @(Get-HoldLines (Get-Holds (Board $cases.cus_unread)) | ForEach-Object { $_.text })
+$out.newer_lines = @(Get-HoldLines (Get-Holds (Board $cases.bundle_newer)) | ForEach-Object { $_.text })
+$out | ConvertTo-Json -Depth 5"""
+# The lines in their order: ten of the board at work, nine of what an older install leaves.
+WORKS = ("sbl ran", "sbl of the bundle", "threads", "gpu", "cus", "limit", "memory", "picture", "sound", "problems")
+LEFT = ("efi files", "boot entries", "driver store", "certificate", "services", "programs", "startup", "rules", "restart")
+
+
+def marks(**other):
+    """All lines done, but the named ones: 'gpu': '.' opens that line, '?' leaves it unread."""
+    assert set(other) <= set(WORKS + LEFT), other
+    return "".join(other.get(n, "x") for n in WORKS) + " " + "".join(other.get(n, "x") for n in LEFT)
+
+
+def test_each_line_of_the_board_opens_by_its_own_reading_only():
+    r = readings(HOLDS)
+    want = {"good": {}, "sbl_error": {"sbl ran": "."}, "older_sbl": {"sbl of the bundle": "."}, "other_sbl_file": {"sbl of the bundle": "."},
+            "no_sbl": {"sbl ran": ".", "sbl of the bundle": ".", "threads": ".", "memory": "?"},
+            "twelve_threads": {"threads": "."}, "no_tables": {"threads": "."},
+            "device_error": {"gpu": "."}, "service_stopped": {"gpu": "."}, "other_driver_file": {"gpu": "."}, "no_record": {"gpu": "?"}, "bundle_newer": {},
+            "thirty_cus": {"cus": "."}, "cus_unread": {"cus": "?"}, "limit_2000": {"limit": "."}, "limit_unread": {"limit": "?"}, "memory_4096": {"memory": "."},
+            "picture_720": {"picture": "."}, "picture_30hz": {"picture": "."}, "picture_unread": {"picture": "?"},
+            "no_output": {"sound": "."}, "no_sound_device": {"sound": "."}, "sound_driver_off": {"sound": "."}, "sound_log_unread": {"sound": "?"},
+            "new_problem": {"problems": "."}, "no_problem": {}, "problems_unread": {"problems": "?"},
+            "old_efi_file": {"efi files": "."}, "no_esp": {"sbl of the bundle": "?", "efi files": "?", "boot entries": "?"},
+            "test_entry": {"boot entries": "."}, "entry_file_gone": {"boot entries": "."}, "no_entry_of_ours": {"boot entries": "."},
+            "two_gpu_drivers": {"driver store": "."}, "no_gpu_driver": {"driver store": "."}, "amd_gpu_driver": {"driver store": "."},
+            "older_certificate": {"certificate": "."}, "no_certificate": {"certificate": "."},
+            "dead_service": {"services": "."}, "dead_program": {"programs": "."}, "dead_startup": {"startup": "."}, "dead_rule": {"rules": "."}, "restart_waits": {"restart": "."},
+            "outside_a_bundle": {"sbl of the bundle": "?", "certificate": "?"}}
+    cases = {k: v for k, v in r.items() if not k.endswith("_lines")}
+    assert {k: v["marks"] for k, v in cases.items()} == {k: marks(**v) for k, v in want.items()}
+    for name, case in cases.items():
+        assert (case["total"], case["open"], case["unread"]) == (19, case["marks"].count("."), case["marks"].count("?")), name
+
+
+def test_the_board_holds_only_when_no_line_is_open_and_none_is_unread():
+    r = readings(HOLDS)
+    assert r["good_lines"][0] == "The board works as before" and "Nothing is left of an older install" in r["good_lines"]
+    assert r["good_lines"][-1] == "The board holds: 19 of 19 lines."
+    assert "  [x] The driver counted 38 CUs" in r["good_lines"] and "        38 counted" in r["good_lines"]
+    assert "        device OK, output: Digital Output (High Definition Audio Device), the driver's part ready. Whether you hear it is not read here." in r["good_lines"]
+    assert "  [ ] The EFI partition holds no file of an older install" in r["old_lines"] and "        bc250acpi.efi, bc250acpi-previous.efi" in r["old_lines"]
+    assert r["old_lines"][-1] == "The board does NOT hold: 1 of 19 lines are open, 0 could not be read."
+    # A line that was not read is no pass.
+    assert "  [?] The driver counted 38 CUs" in r["unread_lines"] and r["unread_lines"][-1] == "The board does NOT hold: 0 of 19 lines are open, 1 could not be read."
+    # A bundle with a newer build of the driver than the installed one: the board holds, and the line says so.
+    assert any(line.endswith("build 0.7.216.122-bc250.5. This bundle holds another build of the driver: not installed.") for line in r["newer_lines"])
+    assert r["newer_lines"][-1] == "The board holds: 19 of 19 lines."
+
+
+def test_the_readers_of_the_drivers_own_lines_and_of_a_command():
+    r = readings(r"""$log = @('  226      2.154 cumode: applied 40 CUs (36 counted), reason 0', 'x', '  301      9.100 cumode: applied 40 CUs (38 counted), reason 0, consistent 1')
+$dpm = @('idle: 500 MHz', '13:21:16.616 dpm  500 MHz  820 mV  want 1000 cap 1500 max 1800 throttle', '13:21:17.616 dpm  500 MHz  820 mV  want 1000 cap 1800 max 1800 throttle')
+$efi = [byte[]](@(1, 2, 0) + [Text.Encoding]::ASCII.GetBytes('0.3.0') + @(0, 7) + [Text.Encoding]::ASCII.GetBytes('10.0.0.1') + @(0))
+$bcd = @('identifier              {fwbootmgr}', 'displayorder            {7db04bcc-f3c1-11f1-a6da-de87615674ab}', '                        {bootmgr}',
+         'Bezeichner              {7db04bcc-f3c1-11f1-a6da-de87615674ab}', 'device                  partition=\Device\HarddiskVolume1', 'Pfad                    \EFI\BC250\BC250-SBL.EFI', 'description             BC-250 ACPI fix',
+         'path                    \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI', 'description             a text with \EFI\in it')
+$gone = Join-Path $env:SystemRoot 'no-such-folder\gone.exe'
+[ordered]@{ cus = (Get-CuCount $log); no_cus = ($null -eq (Get-CuCount @('nothing'))); no_log = ($null -eq (Get-CuCount $null))
+  limit = (Get-GpuLimit $dpm); no_limit = ($null -eq (Get-GpuLimit @('idle')))
+  version = (Get-ProgramVersion $efi); no_version = (Get-ProgramVersion ([byte[]](1, 2, 3)))
+  paths = @(Get-BootPaths $bcd); no_paths = @(Get-BootPaths @()).Count
+  field = (Get-StatusField 'version=0.3.0 bc250=1 pstates=8 err=0x0 uma=8192' 'err'); short = (Get-StatusField 'pstates=8 states=2' 'states'); none = (Get-StatusField 'a=1' 'b')
+  quoted = (Get-Target '"C:\Program Files\A B\run.exe" --quiet'); bare = (Get-Target 'C:\Program Files\A B\run.exe /x'); plain = (Get-Target 'winget uninstall --id x')
+  driver = (Get-DriverFile '\SystemRoot\System32\drivers\x.sys'); short_driver = (Get-DriverFile 'System32\drivers\x.sys'); nt_driver = (Get-DriverFile '\??\C:\x\y.sys')
+  gone = (Test-Gone $gone); there = (Test-Gone $env:SystemRoot); no_path = (Test-Gone 'winget uninstall --id x'); empty = (Test-Gone '') } | ConvertTo-Json -Depth 4""")
+    windows = os.environ["SystemRoot"]
+    assert r == {"cus": 38, "no_cus": True, "no_log": True, "limit": 1800, "no_limit": True, "version": "0.3.0", "no_version": "",
+                 "paths": ["\\EFI\\BC250\\BC250-SBL.EFI", "\\EFI\\MICROSOFT\\BOOT\\BOOTMGFW.EFI"], "no_paths": 0,
+                 "field": "0x0", "short": "2", "none": "",
+                 "quoted": "C:\\Program Files\\A B\\run.exe", "bare": "C:\\Program Files\\A B\\run.exe", "plain": "winget uninstall --id x",
+                 "driver": windows + "\\System32\\drivers\\x.sys", "short_driver": windows + "\\System32\\drivers\\x.sys", "nt_driver": "C:\\x\\y.sys",
+                 "gone": True, "there": False, "no_path": False, "empty": False}
+
+
+def test_the_known_files_of_the_efi_partition_are_the_installers_own():
+    """reset-kit.ps1 counts every other file in bc250's folder on the EFI partition as a leftover. So its list is the
+    installer's: its own files, the keys and the list of policies. The former names are in neither."""
+    sbl = (ROOT / "bc250-sbl" / "board" / "install.ps1").read_text(encoding="utf-8")
+
+    def listed(name, text):
+        return set(re.findall(r"'([^']+)'", re.search(r"^\$" + name + r" = @\(([^)]*)\)", text, re.M | re.S).group(1)))
+
+    own, former = listed("Own", sbl), listed("Former", sbl)
+    keys = {"keys\\" + n for n in re.findall(r"'([^']+)'", re.search(r"\$KeyNames = @\(([^)]*)\)", sbl).group(1))}
+    assert "$PolicyList = '\\EFI\\bc250\\policy.txt'" in sbl and former == {"bc250acpi.efi", "bc250acpi-test.efi", "bc250acpi-previous.efi"}
+    assert listed("EspKnown", SCRIPT.read_text(encoding="utf-8")) == own | keys | {"policy.txt"}
+
+
+def test_the_menu_shows_whether_the_board_holds_without_a_drive():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
+[ordered]@{ none = (Get-MenuAction 'h' $p @()).kind; drive = (Get-MenuAction 'H' $p @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })).kind } | ConvertTo-Json""")
+    assert r == {"none": "holds", "drive": "holds"}
+
+
+def test_the_board_check_reads_this_computer_and_changes_nothing():
+    """The readers on a computer that is no BC-250: every line gets a mark, and none of them stops the run."""
+    r = readings("$h = Get-Holds (Read-Holds); [ordered]@{ total = $h.total; lines = @(Get-HoldLines $h | ForEach-Object { $_.text }) } | ConvertTo-Json -Depth 4")
+    assert r["total"] == 19 and r["lines"][0] == "The board works as before" and r["lines"][-1].startswith("The board ")
+    assert sum(line.startswith(("  [x] ", "  [ ] ", "  [?] ")) for line in r["lines"]) == 19
+
+
+# ---- the sound test -----------------------------------------------------------------------------------------------
+# The tone and the verdict are judged here. Nothing plays: the part that plays and measures runs on a board only.
+SOUND = r"""$wav = New-ToneWav $ToneParts
+$s = { param($Change) $r = @{ name = 'Digital Output (High Definition Audio Device)'; adapter = 'High Definition Audio Device'; volume = 1.0; mute = $false; quiet = 0.0; loud = 0.27 }
+       foreach ($e in $Change.GetEnumerator()) { $r[$e.Key] = $e.Value }; [pscustomobject]$r }
+$cases = [ordered]@{ good = (& $s @{}); muted = (& $s @{ mute = $true }); volume_zero = (& $s @{ volume = 0.0 }); no_signal = (& $s @{ loud = 0.0 }); faint = (& $s @{ loud = 0.004 })
+  other_output = (& $s @{ name = 'Speakers (DualSense Edge Wireless Controller)' }); no_gpu_audio = (& $s @{ adapter = '' }); something_plays = (& $s @{ quiet = 0.4; loud = 0.5 }); no_output = $null }
+$out = [ordered]@{ length = $wav.Length; head = [Text.Encoding]::ASCII.GetString($wav, 0, 4) + [Text.Encoding]::ASCII.GetString($wav, 8, 8); rate = [BitConverter]::ToInt32($wav, 24); channels = [BitConverter]::ToInt16($wav, 22)
+  data = [BitConverter]::ToInt32($wav, 40); silent = (@($wav[44..(44 + 3 * 48000 * 4 - 1)] | Where-Object { $_ -ne 0 }).Count)
+  loudest = (@(0..2000 | ForEach-Object { [Math]::Abs([BitConverter]::ToInt16($wav, 44 + (3 * 48000 + $_) * 4)) } | Measure-Object -Maximum).Maximum) }
+foreach ($name in $cases.Keys) { $t = Get-SoundTest $cases[$name]; $out[$name] = [pscustomobject]@{ open = $t.open; marks = (@($t.sections[0].checks | ForEach-Object { if ($null -eq $_.done) { '?' } elseif ($_.done) { 'x' } else { '.' } }) -join ''); last = @(Get-SoundLines $t)[-1].text } }
+$out.good_lines = @(Get-SoundLines (Get-SoundTest $cases.good) | ForEach-Object { $_.text })
+$out | ConvertTo-Json -Depth 5"""
+
+
+def test_the_tone_is_three_seconds_of_silence_and_then_three_beeps():
+    r = readings(SOUND)
+    samples = int(48000 * (3.0 + 3 * 0.7 + 3 * 0.5))
+    assert (r["length"], r["data"], r["head"], r["rate"], r["channels"]) == (44 + samples * 4, samples * 4, "RIFFWAVEfmt ", 48000, 2)
+    assert r["silent"] == 0 and 8900 <= r["loudest"] <= 9000
+
+
+def test_the_sound_test_passes_only_with_the_tone_on_the_gpus_own_output():
+    r = readings(SOUND)
+    assert {k: (v["marks"], v["open"]) for k, v in r.items() if isinstance(v, dict)} == {
+        "good": ("xxxx", 0), "muted": ("xx.x", 1), "volume_zero": ("xx.x", 1), "no_signal": ("xxx.", 1), "faint": ("xxx.", 1),
+        "other_output": ("x.xx", 1), "no_gpu_audio": ("x.xx", 1), "something_plays": ("xxx?", 1), "no_output": (".", 1)}
+    assert r["good"]["last"] == "The signal was there. Now your part: did three beeps come out of the display? This program cannot hear."
+    assert {r[k]["last"] for k in ("muted", "no_signal", "other_output", "something_plays", "no_output")} == {"The sound test did NOT pass."}
+    assert "        peak 0.27 in the beeps, 0.00 in the silence; the tone is 0.27" in r["good_lines"] and "        volume 100%" in r["good_lines"]
+
+
+def test_the_menu_plays_the_tone_with_p():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
+[ordered]@{ kind = (Get-MenuAction 'p' $p @()).kind } | ConvertTo-Json""")
+    assert r == {"kind": "sound"}

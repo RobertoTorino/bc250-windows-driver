@@ -28,6 +28,12 @@
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 steps
 #       the checklist: what must be right before a step, and the steps to a start without test signing, each
 #       with its proof read off the board. It names the next step. It changes nothing.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 holds
+#       after a start or a change: whether the board works as before, and whether anything is left of an older
+#       install. It changes nothing, writes its lines to C:\bc250\logs and ends with 1 when a line is open.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 sound
+#       plays three beeps on Windows' default output and measures the signal there. It changes no setting, and
+#       ends with 1 when the signal was not there. It cannot hear: listen whether the beeps come out of the display.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 memory-integrity on|off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 drive-encryption off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 repair-screen on|off
@@ -41,7 +47,7 @@
 #       encryption on, shows why it does not turn.
 #
 # The saved folder holds the board's SSH server keys and your allowed keys: keep that drive to yourself.
-# ssh and ssh-off write what they print to C:\bc250\logs. Windows PowerShell 5.1.
+# ssh, ssh-off, holds and sound write what they print to C:\bc250\logs. Windows PowerShell 5.1.
 param([Parameter(Position = 0)][string]$Action = '', [Parameter(Position = 1)][string]$Value = '', [switch]$Force)
 $ErrorActionPreference = 'Stop'
 # Started from PowerShell 7, Windows PowerShell gets its module folders, and then misses its own commands.
@@ -428,7 +434,7 @@ function Get-CheckLines($Points, $Drives, $Windows) {
   foreach ($more in @($names | Select-Object -Skip 1)) { $lines.Add([pscustomobject]@{ text = ("   {0,-52}{1}" -f '', $more); color = 'Green' }) }
   return $lines.ToArray()
 }
-# What a choice of the menu does. kind is 'quit', 'read', 'way-back', 'steps', 'message' with a text to show, or 'run' with a
+# What a choice of the menu does. kind is 'quit', 'read', 'way-back', 'steps', 'holds', 'sound', 'message' with a text to show, or 'run' with a
 # question to ask first and the arguments for this script. Two switches only explain themselves: drive encryption
 # when it would go on, and the backup drive, which is on by itself when a drive is connected.
 function Get-MenuAction([string]$Answer, $Points, $Drives) {
@@ -438,6 +444,8 @@ function Get-MenuAction([string]$Answer, $Points, $Drives) {
   if ($a -eq 'R' -or -not $a) { return (& $say 'read') }
   if ($a -eq 'W') { return (& $say 'way-back') }
   if ($a -eq 'T') { return (& $say 'steps') }
+  if ($a -eq 'H') { return (& $say 'holds') }
+  if ($a -eq 'P') { return (& $say 'sound') }
   if ($a -eq '5') {
     if (@($Drives).Count) { return (& $say 'message' 'The backup drive switch is on by itself, because a drive is connected. It goes off when the drive is taken away.' 'Gray') }
     return (& $say 'message' 'The backup drive switch cannot be turned by hand. It goes on by itself when a disk or a stick with its own drive letter is connected. Connect one, then choose R.' 'Yellow')
@@ -456,7 +464,7 @@ function Get-MenuAction([string]$Answer, $Points, $Drives) {
 function Invoke-Exe([string]$File, [string[]]$Arguments) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try { $out = @(& $File @Arguments 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE } finally { $ErrorActionPreference = $old }
-  [pscustomobject]@{ code = $code; text = ($out -join ' ') }
+  [pscustomobject]@{ code = $code; text = ($out -join ' '); lines = $out }
 }
 function Read-BackupDrives { Get-BackupDrives (Get-Volume) $env:SystemDrive }
 function Read-MemoryIntegrity {
@@ -610,9 +618,9 @@ function Get-Steps($R) {
   [pscustomobject]@{ sections = $sections; next = $(if ($open.Count) { $open[0].title } else { '' }) }
 }
 # The checklist as lines with a color: [x] done, [ ] open, [?] not read.
-function Get-StepLines($Steps) {
+function Get-SectionLines($Sections) {
   $lines = New-Object System.Collections.Generic.List[object]
-  foreach ($sec in @($Steps.sections)) {
+  foreach ($sec in @($Sections)) {
     $lines.Add([pscustomobject]@{ text = $sec.title; color = 'White' })
     foreach ($c in @($sec.checks)) {
       $mark = $(if ($null -eq $c.done) { '[?]' } elseif ($c.done) { '[x]' } else { '[ ]' })
@@ -621,6 +629,11 @@ function Get-StepLines($Steps) {
     }
     $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' })
   }
+  return $lines.ToArray()
+}
+function Get-StepLines($Steps) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  foreach ($l in @(Get-SectionLines $Steps.sections)) { $lines.Add($l) }
   $lines.Add([pscustomobject]@{ text = 'Step 6: the three game series. Not read here: Win Game Benchmark has the reports.'; color = 'Gray' })
   $lines.Add([pscustomobject]@{ text = $(if ($Steps.next) { "Next: $($Steps.next)" } else { 'Every step that can be read here is done.' }); color = 'White' })
   return $lines.ToArray()
@@ -708,6 +721,267 @@ function Read-Board {
     gpu = ($gpu -join ', '); gpu_service = $(if ($svc) { [string]$svc.State } else { 'not there' }) }
 }
 
+# ---- does the board still hold -------------------------------------------------------------------------------------
+# What a BC-250 with our driver shows after every start and every change, and what must not be left of an older
+# install. The values are here, in one place.
+$Expect = [pscustomobject]@{ threads = 16; cus = 38; gpu_limit = 1800; memory = 8192; width = 1920; height = 1080; hertz = 60
+  problems = @('PCI Encryption/Decryption Controller', 'Standard PS/2 Keyboard', 'Microsoft PS/2 Mouse') }
+# Every file that bc250-sbl.efi and its installer write in \EFI\bc250. Another file there is a leftover.
+$EspKnown = @('bc250-sbl.efi', 'bc250-sbl-test.efi', 'bc250-sbl-previous.efi', 'cores.on', 'highestmode.set', 'vram.mb', 'vram.txt', 'secure.on', 'secure.once', 'policy.txt',
+  'keys\pk.esl', 'keys\kek.esl', 'keys\db.esl', 'keys\dbx.esl')
+$DriverCli = Join-Path $env:ProgramFiles 'amdgpu-wddm\tools\bc250kmd_cli.exe'
+
+function Get-StatusField([string]$Line, [string]$Name) { if ($Line -match "(?:^| )$([regex]::Escape($Name))=(\S+)") { return $Matches[1] }; return '' }
+# The newest count in the driver's own log, and the newest clock limit in its power report. $null when there is none.
+function Get-CuCount($Log) { $n = $null; foreach ($l in @($Log)) { if ([string]$l -match 'cumode: applied \d+ CUs \((\d+) counted\)') { $n = [int]$Matches[1] } }; return $n }
+function Get-GpuLimit($Dpm) { $n = $null; foreach ($l in @($Dpm)) { if ([string]$l -match ' cap (\d+) max \d+') { $n = [int]$Matches[1] } }; return $n }
+# The version a bc250-sbl.efi says: a text of its own between two zero bytes.
+function Get-ProgramVersion([byte[]]$Bytes) { $m = [regex]::Match([Text.Encoding]::GetEncoding(28591).GetString($Bytes), '\x00(\d+\.\d+\.\d+)\x00'); if ($m.Success) { return $m.Groups[1].Value }; return '' }
+# The files that the boot entries start, from what bcdedit prints. No label is read: bcdedit translates them.
+function Get-BootPaths($Lines) { @(@($Lines) | ForEach-Object { if ([string]$_ -match '^\S+\s+(\\EFI\\\S.*?)\s*$') { $Matches[1] } }) }
+# The file a command line starts, and the file of a driver's service.
+function Get-Target([string]$Command) {
+  $s = [Environment]::ExpandEnvironmentVariables($Command).Trim()
+  if ($s -match '^"([^"]+)"') { return $Matches[1] }
+  if ($s -match '^(.+?\.(exe|dll|sys|cmd|bat|msi|ps1))(\s|,|$)') { return $Matches[1] }
+  return $s
+}
+function Get-DriverFile([string]$ImagePath) {
+  $p = $ImagePath.Trim()
+  if ($p -like '\??\*') { $p = $p.Substring(4) }
+  if ($p -like '\SystemRoot\*') { $p = Join-Path $env:SystemRoot $p.Substring(12) }
+  if ($p -like 'System32\*') { $p = Join-Path $env:SystemRoot $p }
+  return (Get-Target $p)
+}
+# Whether a file a command names is gone. A command without a full path names nothing that can be checked.
+function Test-Gone([string]$Target) { return ($Target -match '^[A-Za-z]:\\' -and -not [IO.File]::Exists($Target) -and -not [IO.Directory]::Exists($Target)) }
+
+# The two lists from one set of readings. Nothing here reads the board: Read-Holds does that. A reading that is
+# $null was not read: its line is neither done nor open, and the board does not count as holding.
+function Get-Holds($R) {
+  $line = [string]$R.sbl_line; $b = $R.bundle_facts
+  $none = { param($items) if ($null -eq $items) { $null } else { -not @($items).Count } }
+  $some = { param($items) if ($null -eq $items) { 'not read' } else { (@($items) | Select-Object -First 6) -join ', ' } }
+  $version = Get-StatusField $line 'version'; $uma = Get-StatusField $line 'uma'
+  $pic = $R.picture; $snd = $R.sound
+  # Not $(if ...): that turns an empty list into nothing, and nothing means not read.
+  $others = $null; if ($null -ne $R.problems) { $others = @(@($R.problems) | Where-Object { $_ -notin $Expect.problems }) }
+  $strange = $null; if ($R.esp -and $null -ne $R.esp_files) { $strange = @(@($R.esp_files) | Where-Object { $_ -notin $EspKnown }) }
+  $entries = $R.boot_entries
+  $ours = @(@($entries) | Where-Object { $_.path -like '\EFI\bc250\*' }); $lost = @(@($entries) | Where-Object { -not $_.there })
+  $marks = $null; if ($null -ne $R.certificates) { $marks = @(@($R.certificates) | Sort-Object -Unique) }
+  $in = $R.installed
+  $works = @(
+    (New-Check 'bc250-sbl.efi ran in this start, without an error' ([bool]($line -match '(^| )bc250=1( |$)' -and $line -match '(^| )err=0x0( |$)')) $(if ($line) { "version $version, cores=$(Get-StatusField $line 'cores'), err=$(Get-StatusField $line 'err')" } else { 'this start did not go through it' }))
+    (New-Check 'It is the bc250-sbl.efi of this bundle' $(if (-not $b -or -not $R.esp) { $null } else { [bool]($R.sbl_hash -and $R.sbl_hash -eq $b.sbl_hash -and $version -eq $b.sbl_version) }) $(if ($b) { "on the board $version $(([string]$R.sbl_hash + '        ').Substring(0, 8).Trim()), in the bundle $($b.sbl_version) $(([string]$b.sbl_hash + '        ').Substring(0, 8).Trim())" } else { "not read: run this from the bundle's board folder" }))
+    (New-Check "The processor has $($Expect.threads) threads, with our power tables" $(if ($null -eq $R.threads) { $null } else { [bool]($R.threads -eq $Expect.threads -and (Get-StatusField $line 'pm') -eq '1' -and (Get-StatusField $line 'stub') -eq '1') }) "$($R.threads) threads, tables pm=$(Get-StatusField $line 'pm') stub=$(Get-StatusField $line 'stub')")
+    (New-Check 'The GPU runs the driver that was installed' $(if (-not $in) { $null } else { [bool]($R.gpu_status -eq 'OK' -and $R.gpu_service -eq 'Running' -and $R.gpu_hash -and $R.gpu_hash -eq $in.sys_hash) }) "$($R.gpu), device $($R.gpu_status), service $($R.gpu_service)$(if ($in) { ", build $($in.version)" } else { ', the record of the install was not read' })$(if ($b -and $R.gpu_hash -and $R.gpu_hash -ne $b.sys_hash) { '. This bundle holds another build of the driver: not installed.' })")
+    (New-Check "The driver counted $($Expect.cus) CUs" $(if ($null -eq $R.cus) { $null } else { $R.cus -eq $Expect.cus }) $(if ($null -eq $R.cus) { "not read: the driver's own tool gave no count" } else { "$($R.cus) counted" }))
+    (New-Check "The GPU clock limit is $($Expect.gpu_limit) MHz" $(if ($null -eq $R.gpu_limit) { $null } else { $R.gpu_limit -eq $Expect.gpu_limit }) $(if ($null -eq $R.gpu_limit) { "not read: the driver's own tool gave no limit" } else { "$($R.gpu_limit) MHz" }))
+    (New-Check "The memory for the GPU is $($Expect.memory) MB" $(if (-not $uma) { $null } else { $uma -eq [string]$Expect.memory }) $(if ($uma) { "$uma MB" } else { 'not read: bc250-sbl.efi gave no split' }))
+    (New-Check "The picture is $($Expect.width)x$($Expect.height) at $($Expect.hertz) Hz" $(if (-not $pic) { $null } else { [bool]($pic.width -eq $Expect.width -and $pic.height -eq $Expect.height -and $pic.hertz -eq $Expect.hertz) }) $(if ($pic) { "$($pic.width)x$($pic.height) at $($pic.hertz) Hz" } else { 'not read' }))
+    (New-Check 'Sound over the display cable is ready' $(if (-not $snd -or $null -eq $snd.driver) { $null } else { [bool]($snd.device -eq 'OK' -and @($snd.outputs).Count -and $snd.driver) }) $(if ($snd) { "device $(if ($snd.device) { $snd.device } else { 'not there' }), output: $(if (@($snd.outputs).Count) { @($snd.outputs) -join ', ' } else { 'none' }), the driver's part $(if ($null -eq $snd.driver) { 'not read' } elseif ($snd.driver) { 'ready' } else { 'not ready' }). Whether you hear it is not read here." } else { 'not read' }))
+    (New-Check 'No device has a problem, apart from the three that always have one' (& $none $others) (& $some $others)))
+  $left = @(
+    (New-Check 'The EFI partition holds no file of an older install' (& $none $strange) (& $some $strange))
+    (New-Check 'Every boot entry starts a file that is there, and one entry is ours' $(if ($null -eq $entries) { $null } else { [bool](-not $lost.Count -and $ours.Count -eq 1) }) $(if ($null -eq $entries) { 'not read' } else { "ours: $(if ($ours.Count) { @($ours | ForEach-Object { $_.path }) -join ', ' } else { 'none' })$(if ($lost.Count) { '; file gone: ' + (@($lost | ForEach-Object { $_.path }) -join ', ') })" }))
+    (New-Check 'The driver store holds one driver for the GPU: ours' $(if ($null -eq $R.gpu_packages) { $null } else { [bool](@($R.gpu_packages).Count -eq 1 -and [string]@($R.gpu_packages)[0] -like 'bc250kmd.inf *') }) (& $some $R.gpu_packages))
+    (New-Check 'One signing certificate of ours is trusted: the one of this bundle' $(if (-not $b -or $null -eq $marks) { $null } else { [bool]($marks.Count -eq 1 -and $marks[0] -eq $b.thumbprint) }) $(if ($null -eq $marks) { 'not read' } elseif ($marks.Count) { $marks -join ', ' } else { 'none' }))
+    (New-Check 'No service starts a file that is gone' (& $none $R.dead_services) (& $some $R.dead_services))
+    (New-Check 'No installed program points to a folder that is gone' (& $none $R.dead_programs) (& $some $R.dead_programs))
+    (New-Check 'No start-up entry or task starts a file that is gone' (& $none $R.dead_startup) (& $some $R.dead_startup))
+    (New-Check 'No firewall rule is for a program that is gone' (& $none $R.dead_rules) (& $some $R.dead_rules))
+    (New-Check 'Nothing waits for a restart' $(if ($null -eq $R.pending) { $null } else { -not $R.pending }) $(if ($null -eq $R.pending) { 'not read' } else { [string]$R.pending })))
+  $sections = @([pscustomobject]@{ title = 'The board works as before'; checks = $works }, [pscustomobject]@{ title = 'Nothing is left of an older install'; checks = $left })
+  $all = @($works) + @($left)
+  [pscustomobject]@{ sections = $sections; total = $all.Count; open = @($all | Where-Object { $_.done -eq $false }).Count; unread = @($all | Where-Object { $null -eq $_.done }).Count }
+}
+function Get-HoldLines($Holds) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  foreach ($l in @(Get-SectionLines $Holds.sections)) { $lines.Add($l) }
+  if (-not $Holds.open -and -not $Holds.unread) { $lines.Add([pscustomobject]@{ text = "The board holds: $($Holds.total) of $($Holds.total) lines."; color = 'Green' }) }
+  else { $lines.Add([pscustomobject]@{ text = "The board does NOT hold: $($Holds.open) of $($Holds.total) lines are open, $($Holds.unread) could not be read."; color = $(if ($Holds.open) { 'Red' } else { 'Yellow' }) }) }
+  return $lines.ToArray()
+}
+
+# ---- reading the board for it --------------------------------------------------------------------------------------
+# What this bundle holds: the checksums and the certificate the board is compared with. $null outside a bundle.
+function Read-BundleFacts {
+  $f = $(if ($PSScriptRoot) { Join-Path (Split-Path -Parent $PSScriptRoot) 'bundle.json' } else { '' })
+  if (-not $f -or -not [IO.File]::Exists($f)) { return $null }
+  try {
+    $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; $sbl = Join-Path (Split-Path -Parent $f) 'sbl\bc250-sbl.efi'
+    return [pscustomobject]@{ sys_hash = ([string]$j.sys_sha256).ToLower(); thumbprint = ([string]$j.certificate_thumbprint).ToUpper()
+      sbl_hash = $(if ([IO.File]::Exists($sbl)) { Get-Sha256 $sbl } else { '' }); sbl_version = $(if ([IO.File]::Exists($sbl)) { Get-ProgramVersion ([IO.File]::ReadAllBytes($sbl)) } else { '' }) }
+  } catch { return $null }
+}
+# The driver build the installer recorded, with the checksum of its driver file from the library. $null when there is none.
+function Read-Installed {
+  try {
+    $v = [string]([IO.File]::ReadAllText((Join-Path $env:ProgramData 'bc250-windows-driver\record.json')) | ConvertFrom-Json).version
+    $j = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path $env:ProgramData 'bc250-windows-driver-library') $v) 'bundle.json')) | ConvertFrom-Json
+    return [pscustomobject]@{ version = $v; sys_hash = ([string]$j.sys_sha256).ToLower() }
+  } catch { return $null }
+}
+function Read-DriverTool([string]$What) {
+  if (-not [IO.File]::Exists($DriverCli)) { return $null }
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { return @(& $DriverCli $What 2>&1 | ForEach-Object { "$_" }) } catch { return $null } finally { $ErrorActionPreference = $old }
+}
+function Read-Holds {
+  $r = @{ sbl_line = (Read-FirmwareText 'Bc250AcpiFix'); bundle_facts = (Read-BundleFacts); installed = (Read-Installed) }
+  $esp = Get-EspRoot; $dir = $esp + 'EFI\bc250'; $r.esp = [bool]$esp
+  $r.esp_files = $null; $r.sbl_hash = ''; $r.boot_entries = $null
+  if ($esp) {
+    try { $r.esp_files = @(if ([IO.Directory]::Exists($dir)) { [IO.Directory]::GetFiles($dir, '*', 'AllDirectories') | ForEach-Object { $_.Substring($dir.Length + 1) } }) } catch { $r.esp_files = $null }
+    if ([IO.File]::Exists($dir + '\bc250-sbl.efi')) { $r.sbl_hash = Get-Sha256 ($dir + '\bc250-sbl.efi') }
+    $bcd = Invoke-Exe (Join-Path $env:SystemRoot 'System32\bcdedit.exe') @('/enum', 'firmware')
+    if ($bcd.code -eq 0) { $r.boot_entries = @(Get-BootPaths ($bcd.lines) | ForEach-Object { [pscustomobject]@{ path = $_; there = [IO.File]::Exists($esp.TrimEnd('\') + $_) } }) }
+  }
+  $r.threads = $null; try { $r.threads = [int](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).NumberOfLogicalProcessors } catch { }
+  $svc = Get-CimInstance Win32_SystemDriver -Filter "Name='bc250kmd'" -ErrorAction SilentlyContinue
+  $dev = @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue)
+  $r.gpu = (@(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -eq 'DISPLAY' } | ForEach-Object { "$($_.DeviceName) $($_.DriverVersion)" }) -join ', ')
+  $r.gpu_status = $(if ($dev.Count) { [string]$dev[0].Status } else { 'not there' }); $r.gpu_service = $(if ($svc) { [string]$svc.State } else { 'not there' })
+  $sys = $(if ($svc) { Get-DriverFile ([string]$svc.PathName) } else { '' }); $r.gpu_hash = $(if ($sys -and [IO.File]::Exists($sys)) { Get-Sha256 $sys } else { '' })
+  $log = Read-DriverTool 'log'; $r.cus = Get-CuCount $log; $r.gpu_limit = Get-GpuLimit (Read-DriverTool 'dpm')
+  $r.picture = $null
+  $v = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentHorizontalResolution })
+  if ($v.Count) { $r.picture = [pscustomobject]@{ width = [int]$v[0].CurrentHorizontalResolution; height = [int]$v[0].CurrentVerticalResolution; hertz = [int]$v[0].CurrentRefreshRate } }
+  $r.sound = $null
+  try {
+    $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+    $codec = @($present | Where-Object { $_.InstanceId -like 'HDAUDIO\FUNC_01&VEN_1002*' })
+    $r.sound = [pscustomobject]@{ device = $(if ($codec.Count) { [string]$codec[0].Status } else { '' })
+      outputs = @($present | Where-Object { $_.Class -eq 'AudioEndpoint' -and $_.InstanceId -like 'SWD\MMDEVAPI\{0.0.0.*' -and $_.Status -eq 'OK' } | ForEach-Object { [string]$_.FriendlyName })
+      driver = $(if ($null -eq $log) { $null } else { [bool]@($log | Where-Object { $_ -like '*dpaudio: hw_init done*' }).Count }) }
+  } catch { }
+  $r.problems = $null; try { $r.problems = @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | ForEach-Object { [string]$_.Name }) } catch { }
+  $r.gpu_packages = $null; try { $r.gpu_packages = @(Get-WindowsDriver -Online -ErrorAction Stop | Where-Object { $_.ClassName -eq 'Display' } | ForEach-Object { "$(Split-Path -Leaf $_.OriginalFileName) $($_.Version)" }) } catch { }
+  $r.certificates = $null; try { $r.certificates = @('Root', 'TrustedPublisher' | ForEach-Object { Get-ChildItem -LiteralPath "Cert:\LocalMachine\$_" -ErrorAction Stop } | Where-Object { $_.Subject -like 'CN=BC-250*' } | ForEach-Object { [string]$_.Thumbprint }) } catch { }
+  $r.dead_services = $null
+  try { $r.dead_services = @(@(Get-CimInstance Win32_Service -ErrorAction Stop) + @(Get-CimInstance Win32_SystemDriver -ErrorAction Stop) | Where-Object { $_.PathName -and (Test-Gone (Get-DriverFile ([string]$_.PathName))) } | ForEach-Object { [string]$_.Name }) } catch { }
+  $r.dead_programs = $null
+  try {
+    $r.dead_programs = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' |
+      ForEach-Object { Get-ChildItem -LiteralPath $_ -ErrorAction SilentlyContinue } | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
+      Where-Object { $_.DisplayName -and ((Test-Gone ([string]$_.InstallLocation).Trim('"')) -or ([string]$_.UninstallString -notmatch 'msiexec' -and (Test-Gone (Get-Target ([string]$_.UninstallString))))) } | ForEach-Object { [string]$_.DisplayName })
+  } catch { }
+  $r.dead_startup = $null
+  try {
+    $dead = New-Object System.Collections.Generic.List[string]
+    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run') {
+      $key = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue; if (-not $key) { continue }
+      foreach ($n in $key.GetValueNames()) { $c = [string]$key.GetValue($n); if (-not $c.Trim() -or (Test-Gone (Get-Target $c))) { $dead.Add("$n (starts with Windows)") } }
+    }
+    foreach ($t in @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
+      $do = [string](@($t.Actions)[0].Execute); if ($do -and (Test-Gone (Get-Target $do))) { $dead.Add("$($t.TaskName) (task)") }
+    }
+    $r.dead_startup = @($dead)
+  } catch { }
+  $r.dead_rules = $null
+  try {
+    $rules = Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules' -ErrorAction Stop; $gone = @{}
+    foreach ($n in $rules.GetValueNames()) {
+      $text = [string]$rules.GetValue($n); if ($text -notmatch '\|App=([^|]+)\|') { continue }
+      $app = [Environment]::ExpandEnvironmentVariables($Matches[1])
+      if ((Test-Gone $app) -and $app -notlike "$env:SystemRoot\*" -and $app -notlike '*\Microsoft\Edge*') { $gone[$app.ToLower()] = Split-Path -Leaf $app }
+    }
+    $r.dead_rules = @($gone.Values | Sort-Object)
+  } catch { }
+  $r.pending = $null
+  try {
+    $moves = @(@((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction Stop).PendingFileRenameOperations) | Where-Object { $_ })
+    $parts = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+    $r.pending = $(if ($moves.Count -or $parts) { "$($moves.Count) file change(s)$(if ($parts) { ', a Windows update' })" } else { '' })
+  } catch { }
+  [pscustomobject]$r
+}
+
+# ---- sound: a test tone, measured ----------------------------------------------------------------------------------
+# The tone: three seconds of silence, so a television has time to lock on, then three beeps. Seconds and on or off.
+$ToneParts = @(@(3.0, 0), @(0.7, 1), @(0.5, 0), @(0.7, 1), @(0.5, 0), @(0.7, 1), @(0.5, 0))
+$ToneLevel = 9000                                    # of 32767: 0.27 of full scale
+# The tone as a WAV file in memory: 48 kHz, 16 bit, stereo, 880 Hz.
+function New-ToneWav($Parts) {
+  $rate = 48000; $n = 0; foreach ($p in @($Parts)) { $n += [int]($p[0] * $rate) }
+  $ms = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $ms; $text = [Text.Encoding]::ASCII
+  $w.Write($text.GetBytes('RIFF')); $w.Write([int](36 + $n * 4)); $w.Write($text.GetBytes('WAVEfmt ')); $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]2)
+  $w.Write([int]$rate); $w.Write([int]($rate * 4)); $w.Write([int16]4); $w.Write([int16]16); $w.Write($text.GetBytes('data')); $w.Write([int]($n * 4))
+  foreach ($p in @($Parts)) {
+    $len = [int]($p[0] * $rate)
+    for ($i = 0; $i -lt $len; $i++) { $v = [int16]0; if ($p[1]) { $v = [int16]($ToneLevel * [Math]::Sin(2 * [Math]::PI * 880 * $i / $rate)) }; $w.Write($v); $w.Write($v) }
+  }
+  $w.Flush(); return ,$ms.ToArray()
+}
+# The lines of a sound test from its readings: the output, its volume, and the peaks measured while the tone played.
+function Get-SoundTest($S) {
+  if (-not $S) { $checks = @((New-Check 'Windows has an output for sound' $false 'none')) }
+  else {
+    $busy = [bool]($S.quiet -gt 0.02)
+    $checks = @(
+      (New-Check 'Windows has an output for sound' $true $S.name)
+      (New-Check "It is the GPU's output, over the display cable" ([bool]($S.adapter -and $S.name -like "*($($S.adapter))*")) $(if ($S.adapter) { "the GPU's audio device is '$($S.adapter)'" } else { "the GPU's audio device is not there" }))
+      (New-Check 'The output is not muted, and its volume is above zero' ([bool](-not $S.mute -and $S.volume -gt 0)) "volume $([Math]::Round($S.volume * 100))%$(if ($S.mute) { ', muted' })")
+      (New-Check "Windows' output carried the tone" $(if ($busy) { $null } else { [bool]($S.loud -ge 0.02) }) $(if ($busy) { "something else was playing (peak $($S.quiet.ToString('0.00')) in the silent part): run it again" } else { "peak $($S.loud.ToString('0.00')) in the beeps, $($S.quiet.ToString('0.00')) in the silence; the tone is $(($ToneLevel / 32767).ToString('0.00'))" })))
+  }
+  $all = @($checks)
+  [pscustomobject]@{ sections = @([pscustomobject]@{ title = 'Sound: a test tone on the default output'; checks = $checks }); open = @($all | Where-Object { $_.done -ne $true }).Count }
+}
+function Get-SoundLines($Test) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  foreach ($l in @(Get-SectionLines $Test.sections)) { $lines.Add($l) }
+  if ($Test.open) { $lines.Add([pscustomobject]@{ text = 'The sound test did NOT pass.'; color = 'Red' }) }
+  else { $lines.Add([pscustomobject]@{ text = 'The signal was there. Now your part: did three beeps come out of the display? This program cannot hear.'; color = 'Green' }) }
+  return $lines.ToArray()
+}
+function Initialize-Sound {
+  if ('KitSound.Out' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace KitSound {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator {}
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { int EnumAudioEndpoints(int flow, int mask, out IntPtr devices); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device); }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); int OpenPropertyStore(int access, out IntPtr props); int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); int GetState(out int state); }
+  [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioMeterInformation { int GetPeakValue(out float peak); }
+  [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioEndpointVolume { int F0(IntPtr a); int F1(IntPtr a); int GetChannelCount(out int c); int F3(float l, ref Guid g); int F4(float l, ref Guid g); int GetMasterVolumeLevel(out float l); int GetMasterVolumeLevelScalar(out float l);
+    int F7(int ch, float l, ref Guid g); int F8(int ch, float l, ref Guid g); int F9(int ch, out float l); int F10(int ch, out float l); int F11([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+  public static class Out {
+    static IMMDevice Dev() { IMMDevice d; int hr = ((IMMDeviceEnumerator)new Enumerator()).GetDefaultAudioEndpoint(0, 1, out d); if (hr != 0) throw new Exception("no default output: 0x" + hr.ToString("X8")); return d; }
+    static object Act(Guid iid) { object o; int hr = Dev().Activate(ref iid, 23, IntPtr.Zero, out o); if (hr != 0) throw new Exception("activate: 0x" + hr.ToString("X8")); return o; }
+    public static string Id() { string s; Dev().GetId(out s); return s; }
+    public static float Peak() { float p; ((IAudioMeterInformation)Act(new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"))).GetPeakValue(out p); return p; }
+    public static float Volume() { float v; ((IAudioEndpointVolume)Act(new Guid("5CDF2C82-841E-4546-9722-0CF74078229A"))).GetMasterVolumeLevelScalar(out v); return v; }
+    public static bool Mute() { bool m; ((IAudioEndpointVolume)Act(new Guid("5CDF2C82-841E-4546-9722-0CF74078229A"))).GetMute(out m); return m; }
+  }
+}
+'@
+}
+# Plays the tone on Windows' default output and reads that output's own meter meanwhile. It changes no setting.
+# $null when Windows has no output.
+function Read-SoundTest {
+  try { Initialize-Sound; $id = [KitSound.Out]::Id() } catch { return $null }
+  $present = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue)
+  $end = @($present | Where-Object { $_.Class -eq 'AudioEndpoint' -and $_.InstanceId -like ('*' + $id.Substring($id.LastIndexOf('{'))) })
+  $codec = @($present | Where-Object { $_.InstanceId -like 'HDAUDIO\FUNC_01&VEN_1002*' })
+  $wav = New-ToneWav $ToneParts; $silence = [double]$ToneParts[0][0]; $whole = 0.0; foreach ($p in $ToneParts) { $whole += [double]$p[0] }
+  $player = New-Object Media.SoundPlayer (New-Object IO.MemoryStream (, $wav)); $player.Load()
+  $quiet = 0.0; $loud = 0.0; $clock = [Diagnostics.Stopwatch]::StartNew(); $player.Play()
+  try {
+    while ($clock.Elapsed.TotalSeconds -lt $whole) {
+      $peak = [double][KitSound.Out]::Peak(); $t = $clock.Elapsed.TotalSeconds
+      if ($t -lt $silence - 0.5) { $quiet = [Math]::Max($quiet, $peak) } elseif ($t -gt $silence + 0.1) { $loud = [Math]::Max($loud, $peak) }
+      Start-Sleep -Milliseconds 90
+    }
+  } finally { $player.Stop(); $player.Dispose() }
+  [pscustomobject]@{ name = $(if ($end.Count) { [string]$end[0].FriendlyName } else { $id }); adapter = $(if ($codec.Count) { [string]$codec[0].FriendlyName } else { '' })
+    volume = [double][KitSound.Out]::Volume(); mute = [bool][KitSound.Out]::Mute(); quiet = $quiet; loud = $loud }
+}
+
 # ---- the menu ------------------------------------------------------------------------------------------------------
 # Each choice that changes something runs this script again in a process of its own, so that a step that stops
 # leaves the menu open.
@@ -722,6 +996,8 @@ function Show-ResetMenu {
     Write-Host ''
     Write-Host ("  S  Save the board$(if ($drives.Count) { " to $($drives[0].letter):\bc250-reset" })") -ForegroundColor $(if ($drives.Count) { 'Gray' } else { 'DarkGray' })
     Write-Host '  T  Show the checklist: the steps and their proof'
+    Write-Host '  H  Show whether the board holds: as before, and nothing left of an older install'
+    Write-Host '  P  Play three beeps and measure the sound signal'
     Write-Host '  W  Show the way back'
     Write-Host '  R  Read again'
     Write-Host '  Q  Quit'
@@ -730,6 +1006,8 @@ function Show-ResetMenu {
     if ($do.kind -eq 'read') { continue }
     if ($do.kind -eq 'way-back') { Get-WayBack | Out-Host; continue }
     if ($do.kind -eq 'steps') { Write-Host ''; foreach ($l in @(Get-StepLines (Get-Steps (Read-Board)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
+    if ($do.kind -eq 'holds') { Write-Host ''; foreach ($l in @(Get-HoldLines (Get-Holds (Read-Holds)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
+    if ($do.kind -eq 'sound') { Write-Host ''; Write-Host '  Listen: three seconds of silence, then three beeps.'; foreach ($l in @(Get-SoundLines (Get-SoundTest (Read-SoundTest)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
     if ($do.kind -eq 'message') { Write-Host ''; Write-Host ('  ' + $do.text) -ForegroundColor $do.color; continue }
     Write-Host ('  ' + $do.question)
     if (([string](Read-Host '  Type yes or no')).Trim().ToLower() -ne 'yes') { Write-Host '  nothing was changed'; continue }
@@ -758,13 +1036,15 @@ try {
     'repair-screen'    { Set-RepairScreen $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'test-signing'     { Set-TestSigning $Value $Force.IsPresent | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'steps'    { Get-StepLines (Get-Steps (Read-Board)) | ForEach-Object { $_.text } | Out-Host }
+    'holds'    { $h = Get-Holds (Read-Holds); foreach ($l in @(Get-HoldLines $h)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($h.open -or $h.unread) { $Failed = $true } }
+    'sound'    { 'Listen: three seconds of silence, then three beeps.' | Out-Host; $t = Get-SoundTest (Read-SoundTest); foreach ($l in @(Get-SoundLines $t)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($t.open) { $Failed = $true } }
     'menu'     { Show-ResetMenu }
     'way-back' { Get-WayBack | Out-Host }
-    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 44 | Select-Object -Skip 1 | Out-Host; exit 1 }
+    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 50 | Select-Object -Skip 1 | Out-Host; exit 1 }
   }
 } catch { $Lines.Add("STOPPED: $($_.Exception.Message)"); throw }
 finally {
   if ($Action -eq 'save' -and $SavedDir) { Write-Lines (Join-Path $SavedDir 'save-log.txt') $Lines.ToArray() }
-  elseif ($Action -in 'ssh', 'ssh-off', 'memory-integrity', 'drive-encryption', 'repair-screen', 'test-signing') { Write-Lines $LogFile $Lines.ToArray() }
+  elseif ($Action -in 'ssh', 'ssh-off', 'memory-integrity', 'drive-encryption', 'repair-screen', 'test-signing', 'holds', 'sound') { Write-Lines $LogFile $Lines.ToArray() }
 }
 if ($Failed) { exit 1 }

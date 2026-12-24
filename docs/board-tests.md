@@ -294,6 +294,66 @@ The line of step 4 has not been tried on a board. It is not known yet whether Re
 Run `capture.ps1` before and after each step all the same.
 The checklist says where the board is, and a capture keeps the record.
 
+## Check that the board still holds
+
+Run `reset-kit.ps1 holds` after every start and after every change. The menu shows it with the choice H.
+It changes nothing. It writes its lines to `C:\bc250\logs` and ends with 1 when a line is open or was not read.
+
+The first list says whether the board works as before.
+
+| Line | What it reads | Good when |
+| --- | --- | --- |
+| bc250-sbl.efi ran | the status line of this start | it says `bc250=1` and `err=0x0` |
+| It is the one of this bundle | the file on the EFI partition, and the version in the status line | both match the bundle's file |
+| Threads | Windows' count, and the two tables in the status line | 16 threads, with `pm=1` and `stub=1` |
+| GPU driver | the device, the service and the loaded driver file | the device is OK, the service runs, and the file is the one of the installed build |
+| CUs | the newest count in the driver's own log | 38 |
+| GPU clock limit | the driver's power report | 1800 MHz |
+| Memory for the GPU | the split in the status line | 8192 MB |
+| Picture | the mode Windows shows now | 1920x1080 at 60 Hz |
+| Sound | the GPU's audio device, its output in Windows, and the driver's own line | the device is OK, there is an output, and the driver set it up |
+| Devices | every device with a problem | only the three that always have one |
+
+The sound line reads that sound is ready. It plays nothing.
+
+`reset-kit.ps1 sound` plays three seconds of silence and then three beeps on Windows' default output. The menu has it as P.
+While the tone plays it reads the meter of that output. It changes no setting, and writes its lines to `C:\bc250\logs`.
+
+| Line | Good when |
+| --- | --- |
+| Windows has an output for sound | there is a default output |
+| It is the GPU's output | the output belongs to the GPU's audio device, so the sound goes over the display cable |
+| Not muted | the output is not muted, and its volume is above zero |
+| The output carried the tone | the meter showed the beeps, and nothing in the silence before them |
+
+The meter shows what Windows sends to the driver. It cannot hear the display.
+So after a new driver, run it and listen: three beeps must come out of the display.
+On the BC-250 it ran on 24-12-2026, with driver build 0.7.216.122-bc250.1: the meter showed the beeps, and they were heard.
+
+The second list says whether anything is left of an older install.
+
+| Line | What it reads | Good when |
+| --- | --- | --- |
+| EFI partition | every file in `\EFI\bc250` | each one is a file that `bc250-sbl` writes |
+| Boot entries | the file each boot entry of the firmware starts | every file is there, and one entry is ours |
+| Driver store | the added drivers for a display | there is one, and it is ours |
+| Certificate | our signing certificates that Windows trusts | there is one, the one of this bundle |
+| Services | the file of every service and driver | none is gone |
+| Installed programs | the folder and the uninstaller of every entry | none is gone |
+| Start-up | what starts with Windows, and the tasks outside Microsoft's own | none starts a file that is gone |
+| Firewall | the program of every rule | none is gone |
+| Restart | file changes and updates that wait | nothing waits |
+
+The expected values are in one table of the script, `$Expect`.
+A line shows `[x]`, `[ ]` or `[?]`, as in the checklist. A line that was not read is no pass.
+
+Two kinds of firewall rule are not counted: a rule for a program in Windows' own folder, and a rule for Edge.
+Windows and Edge leave such rules behind themselves.
+
+The check finds what points to a file that is gone. It does not know which folders and registry keys a removed program leaves.
+
+A file of an older install on the EFI partition goes with `install.ps1 tidy` of `bc250-sbl`.
+
 ## The way back when Windows does not start
 
 This is for a board with the Secure Boot answer of `bc250-sbl.efi` on.
