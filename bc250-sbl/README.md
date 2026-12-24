@@ -184,6 +184,49 @@ an active policy.
 These commands have not run on a board yet. Their file handling is tested in a folder that stands in for the EFI
 partition.
 
+### Making the keys and the policy with `secure-keys.ps1`
+
+The keys and the signed policy are made on the build computer, by `tools\secure-keys.ps1`. Nothing of it runs on
+a board, and no private key ever goes to one.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 keys              # the PK and the KEK, each made once
+powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 lists             # pk.esl, kek.esl and db.esl
+powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 policy -Bundle C:\path\to\bundle   # the signed policy
+powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 backup E:\keys    # asks for a password
+powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 status            # ends with "ready for the board: yes" or what is missing
+```
+
+| Command | What it changes on the build computer | How to undo |
+|---|---|---|
+| `keys` | Makes the certificates `CN=BC-250 Secure Boot PK` and `CN=BC-250 Secure Boot KEK` in your user's certificate store, RSA 2048, for 15 years. Windows keeps a copy without the key among the intermediate certificates. A key that is there is never made again | Delete the two certificates in `certmgr.msc`. Do that only while no board has taken a policy |
+| `lists` | Writes the three key lists to `board\keys` in the key folder | Delete the files |
+| `policy` | Writes `policy\policy.xml` and the signed `board\{identifier}.cip` in the key folder | Delete the files. The identifier and the version stay in `record.json` |
+| `backup <folder>` | Writes both keys with their private halves to the folder, as two `.pfx` files under your password | Delete the files |
+
+The key folder is `C:\Projects\keys\bc250-secure-boot`, beside the driver's signing key. The script refuses a key
+folder or a backup folder inside a git repository. The folder `board` in it holds public files only. Copy it to the
+board for `install.ps1 keys` and `install.ps1 policy`.
+
+What is in the files:
+
+- `pk.esl` holds the PK, `kek.esl` the KEK.
+- `db.esl` holds the two Microsoft certificates that sign Windows' boot manager: Microsoft Windows Production
+  PCA 2011 and Windows UEFI CA 2023. The script takes them from the boot files of the build computer's own Windows,
+  and knows them by their thumbprints. Nothing is downloaded.
+- The policy is Windows' template `DefaultWindows_Enforced.xml` without the rule options 0, 2, 6 and 17 and
+  without its part for user mode. It names the driver's certificate as a kernel signer. The KEK signs it, and only
+  the KEK can sign an update of it. Its identifier is made once. Each new policy gets the next version.
+- `-Bundle` checks that the policy names the certificate that signed that bundle.
+
+**Keep the KEK's private key safe.** With it, anyone can sign a policy that the board takes. Without it, the policy
+on a board can never be replaced. The only way back is then the command `secure-off`. The command `status` says "ready for
+the board" only with a recorded backup of the present keys. Keep one backup on another drive, and the password in
+a password manager.
+
+`test\secure-keys_test.ps1` runs the whole way with keys of its own and removes them at the end. It reads the
+files back with the functions of `board\install.ps1`.
+
 ## More
 
 [docs/process.md](docs/process.md) has what is wrong in the BIOS, how the program works, how it was tested and the

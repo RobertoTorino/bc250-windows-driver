@@ -1,3 +1,11 @@
+Changelog: 24-12-2026 08:00:46
+
+Added. Build 3 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 3, so the next release is `v0.7.216.122-bc250.3`.
+
+Changelog: 24-12-2026 02:24:07
+
+Added. `bc250-sbl/tools/secure-keys.ps1` makes what the Secure Boot answer needs, on the build computer: our own PK and KEK in the user's certificate store, the key lists `pk.esl`, `kek.esl` and `db.esl`, and the signed Windows policy `BC-250 driver trust` that names the driver's certificate. `backup` writes the keys with their private halves to a folder under a password. The script refuses a key folder inside a git repository. `test/secure-keys_test.ps1` runs the whole way with keys of its own.
+
 Changelog: 24-12-2026 01:54:23
 
 Added. `install.ps1` knows a second way for Windows to load the driver. With test signing off, the install goes on when Secure Boot is on and the code integrity policy `BC-250 driver trust` is listed as signed, enforced and authorized. The install stopped before whenever test signing was off. It still stops when neither way is open, and names every reason. `status`, `install` and `finish` say which way is open. The second way has not run on a board yet.

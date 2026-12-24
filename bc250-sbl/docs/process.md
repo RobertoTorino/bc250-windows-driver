@@ -790,6 +790,41 @@ README has the table of the commands. What each one guards against:
 Not in the script: making the keys and signing the policy. That is done on the build computer, and the private keys
 never come to the board.
 
+### The keys and the policy (`tools/secure-keys.ps1`, 24 December 2026)
+
+One script on the build computer makes the two keys, the three key lists and the signed policy. The README has its
+commands. The choices behind it:
+
+- **The keys live where the driver's signing key lives.** They are certificates in the user's certificate store,
+  with a backup as `.pfx` files under a password. The script makes a key once and never again. A second PK or KEK
+  would not match a policy that a board has taken.
+- **No key in a repository.** The key folder and the backup folder are refused when a `.git` folder lies above
+  them.
+- **Microsoft's certificates come from Windows itself.** The boot manager of the board is checked against
+  `db.esl`. Its two signing certificates are inside the signatures of `bootmgfw.efi` and `bootmgfw_EX.efi` of
+  any Windows 11. The script takes them from there and accepts only the two thumbprints it names.
+- **The policy is the one of the virtual machine.** Compared line by line with the policy that worked there, only
+  the version, the name of the KEK and the date differ.
+- **One identifier, a counting version.** A later policy, for a new driver certificate, replaces the first one
+  under the same identifier.
+- **A backup before a board.** The command `status` says "ready for the board" only when four things are there.
+  They are the keys, the lists, a policy for the present driver certificate and a recorded backup of the keys.
+
+The key lists differ from the virtual machine's in two points. There, Microsoft's key exchange keys stood beside
+ours in `KEK`, and our KEK and Microsoft's third-party certificate stood in `db` too. Here `kek.esl` holds our
+KEK only, and `db.esl` the two boot certificates only. Microsoft asks for our key in `PK` or `KEK`, and the
+program lets nobody write the lists anyway. Whether Windows minds the difference is not tested.
+
+Tested on the build computer, 24 December 2026:
+
+| Test | What it shows | Result |
+|---|---|---|
+| `test\secure-keys_test.ps1`, 57 checks | The whole way with keys of its own: the keys made once, the lists, the policy and its second version, the backup read back, every refusal. The files are read back with the functions of `board\install.ps1` | 57 of 57 pass |
+| Six faults put into the script on purpose | The checks catch wrong sizes in a list and a missing repository guard. In the policy they catch a kept user mode part, a new identifier at each run, an unsigned file for the board and a missing bundle check | each fault fails 1 to 8 checks |
+| `test/verify_test.c` on Linux, with the script's `db.esl` | The signature check of `bc250-sbl.efi` accepts `bootmgfw.efi` and `bootmgfw_EX.efi` of the build computer against it, and refuses both against `kek.esl` alone | 4 of 4 as expected |
+
+Not done yet: the real keys. They are made once, by the owner's go, with a backup right after.
+
 ### On the board
 
 Not done yet. The owner decided on 23-12-2026 that this is tested on the board itself, not in a virtual machine.

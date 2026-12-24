@@ -39,7 +39,7 @@ if ($TryCommit) {
 }
 # Our version: upstream's four numbers, so that every part of the package agrees on them, with our own label.
 # Build counts our builds of this pin.
-$Build = 2
+$Build = 3
 $Lab = $Flavour -eq 'lab'
 $Version = ($UpstreamVersion -split '-')[0] + "-bc250.$Build" + $(if ($Lab) { '.lab' })
 $DeviceLabel = 'bc250-windows-driver'
