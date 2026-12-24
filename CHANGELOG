@@ -1,3 +1,7 @@
+Changelog: 24-12-2026 13:04:52
+
+Fixed. `bc250-sbl.efi` says version 0.3.0. The program with the Secure Boot answer still said 0.2.2, like the one before it, so a status line could not tell the two apart. Only the version text changed. A new test, `tools/tests/test_sbl_version.py`, fails when the program in `bc250-sbl/board` does not say the version of its source.
+
 Changelog: 24-12-2026 11:02:48
 
 Added. Build 5 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 5, so the next release is `v0.7.216.122-bc250.5`.

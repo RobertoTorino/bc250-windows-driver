@@ -722,6 +722,16 @@ It was proven in a virtual machine on 23-12-2026 that, with such a policy and Se
 driver with test mode off, and refuses the same file signed by a stranger (TEST-MODE-OFF-NOTES.md). That machine
 had real Secure Boot in its firmware. The board does not, so the program supplies it.
 
+### The version
+
+The program with the Secure Boot answer is version 0.3.0. Its first build, of 23-12-2026, still said 0.2.2, like
+the program before it. A status line could then not tell the two apart. That was found on the board on 24-12-2026,
+at the first start through the new program. The proof that day was the file: the new one holds the names
+`secure.on`, `secure.once` and `Bc250Secure`, and the old one holds none of them.
+
+The test `tools/tests/test_sbl_version.py` now fails when the program in `board/` does not say the version of
+`src/main.c`. It also fails when a program with the answer says a version below 0.3.0.
+
 ### The two pieces
 
 - **The signature check** (`src/bc250_verify.h`). Reads the next boot loader's Authenticode signature and checks
@@ -827,8 +837,14 @@ Not done yet: the real keys. They are made once, by the owner's go, with a backu
 
 ### On the board
 
-Not done yet. The owner decided on 23-12-2026 that this is tested on the board itself, not in a virtual machine.
+Started on 24-12-2026. The owner decided on 23-12-2026 that this is tested on the board itself, not in a virtual machine.
 The order there: the new program through `test` and `persist`, then `keys`, `secure-once` and a restart,
 `status`, then `policy`, `secure-on`, and the reset of Windows. The open question only the board can answer
 is whether the answer block is read by Windows the same way a real firmware's Secure Boot would be.
 A start with `secure-once` answers it.
+
+24-12-2026, Windows 11 Pro build 26300 on the board: the build of 23-12-2026 went through `test` and `persist`.
+The start through the test entry gave `bc250=1 ... cpus=16 ... err=0x0 cores=already`, and `verify.ps1` found both
+tables loaded. The board had the program under its old file name, `bc250acpi.efi`. `persist` pointed the boot entry
+that was there to `bc250-sbl.efi`. The old file and `bc250acpi-previous.efi` stay on the EFI partition, unused:
+no command of the installer deletes them yet.

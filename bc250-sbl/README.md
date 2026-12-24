@@ -115,6 +115,8 @@ needs Windows to trust it another way: an App Control (Custom Kernel Signers) po
 That policy works only with Secure Boot on. This program can give Windows that Secure Boot, from memory, so our
 driver loads with test mode off.
 
+The Secure Boot answer is in version 0.3.0 and later. The status line of a start names the version.
+
 It does this only when **all** of these hold, and otherwise changes nothing:
 
 - the file `\EFI\bc250\secure.on` exists beside the program (or `secure.once`, used once and then deleted);

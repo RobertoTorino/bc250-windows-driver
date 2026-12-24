@@ -90,7 +90,7 @@ SMP=17 FILES=cores.on RESTARTS=1 run unlock-works build/main-emu.efi
 check unlock-works "core unlock: applied (mask 0x77, 16 processors, guard 0)"
 check unlock-works "core unlock: already (mask 0xFF, 16 processors, guard 1)"
 count unlock-works "restarting once" 1
-check unlock-works "bc250-sbl 0.2.2: 16 processors, 8 P-states"
+check unlock-works "bc250-sbl 0.3.0: 16 processors, 8 P-states"
 check unlock-works "variable version=.* pm=1 stub=1 .* cpus=16 .* cores=already mask=0xFF>0x100 smu=0x100 guard=0 found=1"
 check unlock-works "DUMP: started"
 # the start log of an unlock: the first start restarted the board itself (flags marker, guard, restart by the

@@ -36,7 +36,7 @@
 #include "bc250_sbhook.h"
 #include "bc250_sbhook_blob.h"      /* made by the Makefile from bc250_sbhook.c */
 
-#define BC250ACPI_VERSION "0.2.2"
+#define BC250ACPI_VERSION "0.3.0"
 #define CORES_MARKER L"\\EFI\\bc250\\cores.on"
 #define VRAM_REQUEST L"\\EFI\\bc250\\vram.mb"
 #define VRAM_RESULT L"\\EFI\\bc250\\vram.txt"
