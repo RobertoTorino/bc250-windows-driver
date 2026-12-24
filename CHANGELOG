@@ -1,3 +1,15 @@
+Changelog: 24-12-2026 11:02:48
+
+Added. Build 5 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 5, so the next release is `v0.7.216.122-bc250.5`.
+
+Changelog: 24-12-2026 10:51:40
+
+Added. `tools/board/reset-kit.ps1` checks the Windows of the board for a start without test signing. `checks`, `steps` and the menu say whether it fits: Windows 11, version 24H2 or later, on an edition other than Home. An edition that was not tried shows as not known. `test-signing off` refuses on Windows 11 Home and on an older Windows. The wiki page Board tests has a box named Compatibility with the editions and how we know.
+
+Changelog: 24-12-2026 10:39:01
+
+Added. `tools/board/reset-kit.ps1 steps` prints the checklist for a start without test signing, and changes nothing. It reads what must be right before a step: the backup drive, a saved copy on it, a restore point of the last 24 hours, Windows' repair screen, drive encryption, memory integrity and the bundle's checksums. Then it shows five steps with their proof read off the board, and names the next step. The menu shows the checklist with the choice T.
+
 Changelog: 24-12-2026 09:46:31
 
 Fixed. The test of `reset-kit.ps1` for the SSH server failed without administrator rights, and stopped a release. The script gives the private key to the administrators and Windows only, and the test then read that key. The test now puts the rights back before it reads.

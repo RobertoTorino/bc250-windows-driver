@@ -254,6 +254,46 @@ The backup drive is the fifth switch, and nobody turns it. It is on when a drive
 Each switch prints what was, what is and its undo. It writes the same to `C:\bc250\logs`.
 Make a restore point before a switch.
 
+## The checklist for a start without test signing
+
+!!! warning "Compatibility"
+    A start without test signing needs Windows 11, version 24H2 or later, with the April 2026 update or a later one.
+    It works on every edition but Home. It needs a 64-bit AMD or Intel system.
+
+    | Windows | Start without test signing | How we know |
+    | --- | --- | --- |
+    | Windows 11 Pro | works in a virtual machine | We tried it on build 26300. It has not been tried on the BC-250 yet. |
+    | Windows 11 Home | does not work | Microsoft leaves the feature out of Home. |
+    | Windows 11 Pro for Workstations, Pro Education, Education, Enterprise, Enterprise LTSC, IoT Enterprise and SE | not tried | Microsoft says that every edition but Home works. Its page names none of them. |
+    | Windows 10 and older | does not work | The feature is in Windows 11, version 24H2 or later, only. |
+
+    Microsoft's page is [Custom kernel signers](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/custom-kernel-signers).
+
+    `reset-kit.ps1 checks` and `reset-kit.ps1 steps` read the Windows of the board and say whether it fits.
+    On Windows 11 Home or an older Windows, `test-signing off` refuses.
+
+The command `reset-kit.ps1 steps` prints one checklist and changes nothing. The menu shows it with the choice T.
+
+The checklist has two parts. "Before a step" lists what must be right before anything changes on the board.
+Five steps follow, each with its proof read off the board.
+
+| Part | What it reads |
+| --- | --- |
+| Before a step | The version and edition of Windows, the backup drive and a saved copy on it. A restore point of the last 24 hours, Windows' repair screen, drive encryption and memory integrity. The bundle's files against their checksums. |
+| Step 1 | this start went through `bc250-sbl.efi`, and the program knows the Secure Boot answer |
+| Step 2 | the three key lists on the EFI partition, the answer of this start, and what Windows says about Secure Boot |
+| Step 3 | the policy file, `secure.on`, and the policy in Windows' list |
+| Step 4 | Windows was installed after the saved copy was made |
+| Step 5 | the SSH server, test signing off, the driver loaded by the policy, and the GPU on our driver |
+
+A line shows `[x]` when its proof is there, and `[ ]` when it is not. It shows `[?]` when the board did not say.
+The last line names the next step. The three game series of step 6 are not read here.
+
+The line of step 4 has not been tried on a board. It is not known yet whether Reset this PC changes the install date of Windows.
+
+Run `capture.ps1` before and after each step all the same.
+The checklist says where the board is, and a capture keeps the record.
+
 ## The way back when Windows does not start
 
 This is for a board with the Secure Boot answer of `bc250-sbl.efi` on.

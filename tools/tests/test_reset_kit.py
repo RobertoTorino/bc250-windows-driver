@@ -208,6 +208,7 @@ function Invoke-Exe([string]$File, [string[]]$Arguments) {
 function Read-TestSigning { Get-TestSigning ($env:KIT_NOW -eq 'on') ($env:KIT_NEXT -eq 'on') }
 function Read-RepairScreen { Get-RepairScreen ('<InstallState state="' + $(if ($env:KIT_RE -eq 'on') { 1 } else { 0 }) + '"/>') }
 function Read-SecureBoot { $env:KIT_SB -eq 'on' }
+function Read-WindowsFit { Get-WindowsFit $(if ($env:KIT_EDITION) { $env:KIT_EDITION } else { 'Professional' }) 26300 1 '26H2' 'AMD64' $null }
 function Read-CiPolicies { if ($env:KIT_POLICY) { [pscustomobject]@{ PolicyID = 'x'; FriendlyName = 'BC-250 driver trust'; IsSignedPolicy = $true; IsEnforced = $true; IsAuthorized = ($env:KIT_POLICY -eq 'good') } } }
 function Get-BitLockerVolume { [pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = $(if ($env:KIT_ENC -and -not $Calls.Contains('decrypt C:')) { 'FullyEncrypted' } else { 'FullyDecrypted' }) } }
 function Disable-BitLocker { $Calls.Add('decrypt ' + $args[1]) }
@@ -340,9 +341,11 @@ def test_checks_reads_this_computer_and_names_the_five_points():
     assert done.returncode in (0, 1), done.stdout + done.stderr
     for name in ("Memory integrity", "Drive encryption", "Windows repair screen", "Test signing"):
         assert name in done.stdout, name
-    assert ("Backup drive            on " in done.stdout) == (done.returncode == 0)
-    assert ("Backup drive            off " in done.stdout) == (done.returncode == 1)
-    assert ("No drive connected, tool not available." in done.stdout) == (done.returncode == 1)
+    assert "   Windows                 " in done.stdout
+    assert "Backup drive            on " in done.stdout or "Backup drive            off " in done.stdout
+    if "Backup drive            off " in done.stdout:
+        assert done.returncode == 1
+    assert ("No drive connected, tool not available." in done.stdout) == ("Backup drive            off " in done.stdout)
 
 
 def test_a_choice_of_the_menu_asks_runs_or_only_explains():
@@ -350,7 +353,7 @@ def test_a_choice_of_the_menu_asks_runs_or_only_explains():
 $enc = @($p[0], (Get-DriveEncryption @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyEncrypted' })), $p[2], (Get-TestSigning $true $null))
 $d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
 $r = [ordered]@{}
-foreach ($a in '1', '2', '3', '4', '5', 's', 'w', 'r', '', 'q', 'x') { $r["drive_$a"] = Get-MenuAction $a $p $d; $r["none_$a"] = Get-MenuAction $a $p @() }
+foreach ($a in '1', '2', '3', '4', '5', 's', 'w', 'r', '', 'q', 'x', 't') { $r["drive_$a"] = Get-MenuAction $a $p $d; $r["none_$a"] = Get-MenuAction $a $p @() }
 $r.enc_2 = Get-MenuAction '2' $enc $d; $r.unknown_4 = Get-MenuAction '4' $enc $d
 $r | ConvertTo-Json -Depth 4""")
     run_ = {k: (v["question"], v["arguments"]) for k, v in r.items() if v["kind"] == "run"}
@@ -370,3 +373,123 @@ $r | ConvertTo-Json -Depth 4""")
     assert {k: v["kind"] for k, v in r.items() if k[-1] in "wrq" or k.endswith("_")} == {
         "drive_w": "way-back", "none_w": "way-back", "drive_r": "read", "none_r": "read", "drive_": "read", "none_": "read", "drive_q": "quit", "none_q": "quit"}
     assert r["drive_x"]["text"] == "'X' is not in the list" and r["none_x"]["kind"] == "message"
+    assert r["drive_t"]["kind"] == "steps" and r["none_t"]["kind"] == "steps"           # the checklist only reads, so it needs no drive
+
+
+# ---- the checklist ------------------------------------------------------------------------------------------------
+STEPS = r"""$now = [datetime]'2026-12-24T12:00:00'
+function Board($Change) {
+  $r = @{ now = $now; windows = (Get-WindowsFit 'Professional' 26300 10253 '26H2' 'AMD64' $null); drives = @(); saved = $null; restore = $null; bundle = $null; esp = $true; sbl_line = ''; sbl_knows = $false; keys = @(); secure_line = ''; secure_boot = $null
+          secure_on = $false; policy_files = @(); policies = @(); installed = [datetime]'2026-12-01T10:00:00'; sshd = 'Running'; gpu = 'BC-250 GPU (bc250-windows-driver) 40.7.216.122'; gpu_service = 'Running'
+          points = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true)) }
+  foreach ($e in $Change.GetEnumerator()) { $r[$e.Key] = $e.Value }        # not .Keys: one of the readings is named keys
+  [pscustomobject]$r
+}
+function Merge($A, $B) { $m = @{}; foreach ($e in $A.GetEnumerator()) { $m[$e.Key] = $e.Value }; foreach ($e in $B.GetEnumerator()) { $m[$e.Key] = $e.Value }; $m }
+$ready = @{ drives = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 }); bundle = [pscustomobject]@{ version = '0.7.216.122-bc250.4'; files = 91; wrong = 0 }
+            saved = [pscustomobject]@{ folder = 'E:\bc250-reset\20261224-110000-before-reset'; time = [datetime]'2026-12-24T11:00:00'; files = 300; not_copied = 0 }
+            restore = [pscustomobject]@{ time = [datetime]'2026-12-24T10:30:00'; text = 'before the keys' } }
+$one = $ready + @{ sbl_line = 'bc250=1 err=0x0'; sbl_knows = $true }
+$two = $one + @{ keys = @('pk.esl', 'kek.esl', 'db.esl'); secure_line = 'state=on once=1'; secure_boot = $true }
+$good = [pscustomobject]@{ PolicyID = 'x'; FriendlyName = 'BC-250 driver trust'; IsSignedPolicy = $true; IsEnforced = $true; IsAuthorized = $true }
+$three = $two + @{ policy_files = @('{B43F4373}'); secure_on = $true; policies = @($good) }
+$four = $three + @{ installed = [datetime]'2026-12-24T11:40:00' }
+$five = $four + @{ points = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $false $false)) }
+$cases = [ordered]@{ bare = @{}; ready = $ready; one = $one; two = $two; three = $three; four = $four; five = $five
+  old_restore = (Merge $ready @{ restore = [pscustomobject]@{ time = [datetime]'2026-12-22T10:00:00'; text = 'old' } })
+  broken_bundle = (Merge $ready @{ bundle = [pscustomobject]@{ version = 'x'; files = 91; wrong = 2 } })
+  no_esp = (Merge $one @{ esp = $false })
+  basic_display = (Merge $five @{ gpu = 'Microsoft Basic Display Adapter 10.0'; gpu_service = 'Stopped' })
+  home = (Merge $ready @{ windows = (Get-WindowsFit 'Core' 26300 1 '26H2' 'AMD64' $null) })
+  enterprise = (Merge $ready @{ windows = (Get-WindowsFit 'Enterprise' 26300 1 '26H2' 'AMD64' $null) }) }
+$out = [ordered]@{}
+foreach ($name in $cases.Keys) {
+  $s = Get-Steps (Board $cases[$name])
+  $out[$name] = [pscustomobject]@{ next = $s.next; marks = @($s.sections | ForEach-Object { (@($_.checks | ForEach-Object { if ($null -eq $_.done) { '?' } elseif ($_.done) { 'x' } else { '.' } }) -join '') }) }
+}
+$out.lines = @(Get-StepLines (Get-Steps (Board $two)) | ForEach-Object { $_.text })
+$out | ConvertTo-Json -Depth 5"""
+
+
+def test_the_checklist_ticks_each_step_by_its_proof_and_names_the_next():
+    r = readings(STEPS)
+    marks = {k: " ".join(v["marks"]) for k, v in r.items() if k != "lines"}
+    assert marks == {"bare": "x...xxx? .. ... ... ? x..x",         # no drive, no saved copy, no restore point, outside a bundle
+                     "ready": "xxxxxxxx .. ... ... . x..x",
+                     "one": "xxxxxxxx xx ... ... . x..x",
+                     "two": "xxxxxxxx xx xxx ... . x..x",
+                     "three": "xxxxxxxx xx xxx xxx . x..x",
+                     "four": "xxxxxxxx xx xxx xxx x x..x",
+                     "five": "xxxxxxxx xx xxx xxx x xxxx",
+                     "old_restore": "xxx.xxxx .. ... ... . x..x",
+                     "broken_bundle": "xxxxxxx. .. ... ... . x..x",
+                     "no_esp": "xxxxxxxx x? ?.. ??. . x..x",        # the EFI partition was not found: its lines are not read, not open
+                     "basic_display": "xxxxxxxx xx xxx xxx x xxx.",
+                     "home": ".xxxxxxx .. ... ... . x..x",          # Windows 11 Home: the first line stays open
+                     "enterprise": "?xxxxxxx .. ... ... . x..x"}     # an edition we did not try: not known
+    assert {k: v["next"] for k, v in r.items() if k != "lines"} == {
+        "bare": "Step 1: the new bc250-sbl.efi", "ready": "Step 1: the new bc250-sbl.efi", "one": "Step 2: the keys, and one start with the answer",
+        "two": "Step 3: the policy, and the answer at every start", "three": "Step 4: Reset this PC", "four": "Step 5: after the reset", "five": "",
+        "old_restore": "Step 1: the new bc250-sbl.efi", "broken_bundle": "Step 1: the new bc250-sbl.efi", "no_esp": "Step 1: the new bc250-sbl.efi",
+        "basic_display": "Step 5: after the reset", "home": "Step 1: the new bc250-sbl.efi", "enterprise": "Step 1: the new bc250-sbl.efi"}
+    lines = r["lines"]
+    assert "  [x] bc250-sbl.efi gave the Secure Boot answer in this start" in lines and "        state=on once=1" in lines
+    assert "  [ ] secure.on is on the EFI partition" in lines and lines[-1] == "Next: Step 3: the policy, and the answer at every start"
+    assert "Step 6: the three game series. Not read here: Win Game Benchmark has the reports." in lines
+
+
+def test_steps_reads_this_computer_and_changes_nothing():
+    done = kit("steps")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for title in ("Before a step", "Step 1: the new bc250-sbl.efi", "Step 5: after the reset"):
+        assert title in done.stdout, title
+    assert "Next: " in done.stdout or "Every step that can be read here is done." in done.stdout
+
+
+def test_windows_fits_only_as_windows_11_24h2_or_later_and_not_home():
+    r = readings(r"""$may = [datetime]'2026-06-10'; $old = [datetime]'2026-03-12'
+$c = [ordered]@{
+  pro = Get-WindowsFit 'Professional' 26300 10253 '26H2' 'AMD64' $null
+  pro_24h2_updated = Get-WindowsFit 'Professional' 26100 9000 '24H2' 'AMD64' $may
+  pro_24h2_old_update = Get-WindowsFit 'Professional' 26100 3000 '24H2' 'AMD64' $old
+  pro_24h2_no_update = Get-WindowsFit 'Professional' 26200 1 '25H2' 'AMD64' $null
+  home = Get-WindowsFit 'Core' 26300 1 '26H2' 'AMD64' $null
+  home_one_language = Get-WindowsFit 'CoreSingleLanguage' 26300 1 '26H2' 'AMD64' $null
+  pro_23h2 = Get-WindowsFit 'Professional' 22631 5000 '23H2' 'AMD64' $may
+  windows_10 = Get-WindowsFit 'Professional' 19045 6000 '22H2' 'AMD64' $may
+  enterprise = Get-WindowsFit 'Enterprise' 26300 1 '26H2' 'AMD64' $null
+  ltsc = Get-WindowsFit 'EnterpriseS' 26100 9000 '24H2' 'AMD64' $may
+  iot = Get-WindowsFit 'IoTEnterprise' 26300 1 '26H2' 'AMD64' $null
+  education = Get-WindowsFit 'Education' 26300 1 '26H2' 'AMD64' $null
+  workstation = Get-WindowsFit 'ProfessionalWorkstation' 26300 1 '26H2' 'AMD64' $null
+  se = Get-WindowsFit 'CloudEdition' 26300 1 '26H2' 'AMD64' $null
+  arm = Get-WindowsFit 'Professional' 26300 1 '26H2' 'ARM64' $null
+  pro_26h1_no_update = Get-WindowsFit 'Professional' 28020 1 '26H1' 'AMD64' $null
+  pro_26h1_updated = Get-WindowsFit 'Professional' 28020 3805 '26H1' 'AMD64' $may }
+$c | ConvertTo-Json -Depth 3""")
+    done = {k: v["done"] for k, v in r.items()}
+    assert done == {"pro": True, "pro_24h2_updated": True, "pro_24h2_old_update": None, "pro_24h2_no_update": None,
+                    "home": False, "home_one_language": False, "pro_23h2": False, "windows_10": False,
+                    "enterprise": None, "ltsc": None, "iot": None, "education": None, "workstation": None, "se": None, "arm": None,
+                    "pro_26h1_no_update": None, "pro_26h1_updated": True}
+    assert r["pro"]["detail"] == "Windows 11 Pro 26H2, build 26300.10253" and r["ltsc"]["detail"].startswith("Windows 11 Enterprise LTSC 24H2")
+    assert r["home"]["detail"] == "Windows 11 Home 26H2, build 26300.1 does not take our policy. It needs another edition."
+    assert r["windows_10"]["detail"] == "Windows Pro 22H2, build 19045.6000 is older than Windows 11. It cannot work."
+    assert "older than Windows 11, version 24H2" in r["pro_23h2"]["detail"] and "We tried Pro only." in r["enterprise"]["detail"]
+    assert "The newest update here is of 12-03-2026." in r["pro_24h2_old_update"]["detail"] and "not listed" in r["pro_24h2_no_update"]["detail"]
+
+
+def test_the_list_says_whether_this_windows_fits():
+    r = readings(r"""$p = @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption @()), (Get-RepairScreen '<InstallState state="1"/>'), (Get-TestSigning $true $true))
+$d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
+[pscustomobject]@{ pro = @(Get-CheckLines $p $d (Get-WindowsFit 'Professional' 26300 10253 '26H2' 'AMD64' $null))[0]
+  home = @(Get-CheckLines $p $d (Get-WindowsFit 'Core' 26300 1 '26H2' 'AMD64' $null))[0]
+  other = @(Get-CheckLines $p $d (Get-WindowsFit 'Education' 26300 1 '26H2' 'AMD64' $null))[0] } | ConvertTo-Json -Depth 3""")
+    assert r["pro"] == {"text": "   Windows                 Windows 11 Pro 26H2, build 26300.10253, fits", "color": "Green"}
+    assert r["home"]["color"] == "Red" and "Windows 11 Home 26H2, build 26300.1 does not take our policy" in r["home"]["text"]
+    assert r["other"]["color"] == "Yellow" and "We tried Pro only." in r["other"]["text"]
+
+
+def test_test_signing_stays_on_when_this_windows_cannot_take_the_policy():
+    said = switch("Set-TestSigning 'off' $false", KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on", KIT_SB="on", KIT_POLICY="good", KIT_EDITION="Core")
+    assert "STOPPED: with test signing off, Windows would not load the GPU driver" in said and "Windows 11 Home 26H2, build 26300.1 does not take our policy" in said and "CALLS: []" in said, said

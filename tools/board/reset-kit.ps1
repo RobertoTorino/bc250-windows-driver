@@ -23,7 +23,11 @@
 #       the five points below as a list to choose from, with save and the way back.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 checks
 #       reads the five points: memory integrity, drive encryption, Windows' repair screen, test signing and the
-#       backup drive. It changes nothing.
+#       backup drive. Above them it says whether this Windows fits: Windows 11, version 24H2 or later, and not
+#       Home. It changes nothing.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 steps
+#       the checklist: what must be right before a step, and the steps to a start without test signing, each
+#       with its proof read off the board. It names the next step. It changes nothing.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 memory-integrity on|off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 drive-encryption off
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 repair-screen on|off
@@ -376,12 +380,39 @@ function Get-BackupDrives($Volumes, [string]$SystemLetter) {
   @(@($Volumes) | Where-Object { $l = ([string]$_.DriveLetter).Trim([char]0, [char]32); $l -and $l -ne $own -and $_.FileSystem -and ([string]$_.DriveType -in 'Fixed', 'Removable') -and [int64]$_.Size -gt 0 } |
     ForEach-Object { [pscustomobject]@{ letter = ([string]$_.DriveLetter).Trim([char]0, [char]32); label = [string]$_.FileSystemLabel; free_gb = [Math]::Round([int64]$_.SizeRemaining / 1GB, 1) } })
 }
+# The Windows that runs here, against what the start without test signing needs. Microsoft: custom kernel signers
+# work on an AMD64 system with Windows 11, version 24H2 or later, with the April 2026 update or a later one, on every
+# edition but Home. We tried Windows 11 Pro, build 26300. done is $true when this Windows fits, $false when it cannot
+# work, and $null when that is not known. The registry's product name still says Windows 10, so the build decides.
+$EditionNames = @{ Professional = 'Pro'; ProfessionalN = 'Pro N'; ProfessionalWorkstation = 'Pro for Workstations'; ProfessionalEducation = 'Pro Education'
+  Education = 'Education'; Enterprise = 'Enterprise'; EnterpriseS = 'Enterprise LTSC'; IoTEnterprise = 'IoT Enterprise'; IoTEnterpriseS = 'IoT Enterprise LTSC'
+  CloudEdition = 'SE'; Core = 'Home'; CoreN = 'Home N'; CoreSingleLanguage = 'Home Single Language'; CoreCountrySpecific = 'Home' }
+function Get-WindowsFit([string]$Edition, [int]$Build, [int]$Revision, [string]$Version, [string]$Arch, $NewestUpdate) {
+  $kind = $(if ($EditionNames.ContainsKey($Edition)) { $EditionNames[$Edition] } else { $Edition })    # not $edition: that is the parameter
+  $name = "$(if ($Build -lt 22000) { 'Windows' } else { 'Windows 11' }) $kind $Version, build $Build.$Revision"
+  $say = { param($done, $detail) [pscustomobject]@{ text = 'Windows 11 of an edition that takes our policy'; done = $done; detail = $detail; name = $name } }
+  if ($Build -lt 22000) { return (& $say $false "$name is older than Windows 11. It cannot work.") }
+  if ($Build -lt 26100) { return (& $say $false "$name is older than Windows 11, version 24H2. It cannot work.") }
+  if ($Edition -like 'Core*') { return (& $say $false "$name does not take our policy. It needs another edition.") }
+  if ($Arch -ne 'AMD64') { return (& $say $null "$name on $($Arch): only an AMD64 system was tried.") }
+  $tried = ($Build -ge 26300 -and $Build -lt 27000)                            # the build family we tried ourselves
+  if (-not $tried -and -not ($NewestUpdate -and $NewestUpdate -ge [datetime]'2026-05-01')) {
+    $newest = $(if ($NewestUpdate) { 'of ' + $NewestUpdate.ToString('dd-MM-yyyy') } else { 'not listed' })
+    return (& $say $null "$($name): it needs the April 2026 update or a later one. The newest update here is $newest.")
+  }
+  if ($Edition -ne 'Professional') { return (& $say $null "$($name): Microsoft says every edition but Home works. We tried Pro only.") }
+  return (& $say $true $name)
+}
 # The five points as lines with a color. The fifth, the backup drive, is a switch that nobody turns: it is on when a
 # drive is connected. Without one: the red line first, and the four settings in gray.
-function Get-CheckLines($Points, $Drives) {
+function Get-CheckLines($Points, $Drives, $Windows) {
   $lines = New-Object System.Collections.Generic.List[object]
   $have = [bool]@($Drives).Count
   if (-not $have) { $lines.Add([pscustomobject]@{ text = $NoDrive; color = 'Red' }); $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' }) }
+  if ($Windows) {
+    $fit = $(if ($null -eq $Windows.done) { $Windows.detail } elseif ($Windows.done) { "$($Windows.name), fits" } else { $Windows.detail })
+    $lines.Add([pscustomobject]@{ text = ("   {0,-24}{1}" -f 'Windows', $fit); color = $(if ($null -eq $Windows.done) { 'Yellow' } elseif ($Windows.done) { 'Green' } else { 'Red' }) })
+  }
   $n = 0
   foreach ($p in @($Points)) {
     $n++
@@ -397,7 +428,7 @@ function Get-CheckLines($Points, $Drives) {
   foreach ($more in @($names | Select-Object -Skip 1)) { $lines.Add([pscustomobject]@{ text = ("   {0,-52}{1}" -f '', $more); color = 'Green' }) }
   return $lines.ToArray()
 }
-# What a choice of the menu does. kind is 'quit', 'read', 'way-back', 'message' with a text to show, or 'run' with a
+# What a choice of the menu does. kind is 'quit', 'read', 'way-back', 'steps', 'message' with a text to show, or 'run' with a
 # question to ask first and the arguments for this script. Two switches only explain themselves: drive encryption
 # when it would go on, and the backup drive, which is on by itself when a drive is connected.
 function Get-MenuAction([string]$Answer, $Points, $Drives) {
@@ -406,6 +437,7 @@ function Get-MenuAction([string]$Answer, $Points, $Drives) {
   if ($a -eq 'Q') { return (& $say 'quit') }
   if ($a -eq 'R' -or -not $a) { return (& $say 'read') }
   if ($a -eq 'W') { return (& $say 'way-back') }
+  if ($a -eq 'T') { return (& $say 'steps') }
   if ($a -eq '5') {
     if (@($Drives).Count) { return (& $say 'message' 'The backup drive switch is on by itself, because a drive is connected. It goes off when the drive is taken away.' 'Gray') }
     return (& $say 'message' 'The backup drive switch cannot be turned by hand. It goes on by itself when a disk or a stick with its own drive letter is connected. Connect one, then choose R.' 'Yellow')
@@ -451,6 +483,12 @@ function Read-TestSigningNext {
 function Read-TestSigning {
   $o = [string](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name SystemStartOptions -ErrorAction SilentlyContinue).SystemStartOptions
   Get-TestSigning ($o -match 'TESTSIGNING') (Read-TestSigningNext)
+}
+function Read-WindowsFit {
+  $v = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+  $newest = $null
+  try { $newest = @(Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn | Select-Object -Last 1 | ForEach-Object { $_.InstalledOn })[0] } catch { }
+  Get-WindowsFit ([string]$v.EditionID) ([int]$v.CurrentBuild) ([int]$v.UBR) ([string]$v.DisplayVersion) ([string]$env:PROCESSOR_ARCHITECTURE) $newest
 }
 function Read-Points { @((Read-MemoryIntegrity), (Read-DriveEncryption), (Read-RepairScreen), (Read-TestSigning)) }
 function Read-SecureBoot { try { return [bool](Confirm-SecureBootUEFI -ErrorAction Stop) } catch { return $null } }
@@ -510,6 +548,7 @@ function Set-TestSigning([string]$To, [bool]$Forced) {
   if ($was.next -eq $To) { "test signing is set $To for the next start already. Nothing changed."; return }
   if ($To -eq 'off') {
     $problems = @(Get-TestSigningProblems (Read-SecureBoot) (Read-CiPolicies))
+    $fit = Read-WindowsFit; if ($fit.done -eq $false) { $problems = @($fit.detail) + $problems }
     if ($problems.Count -and -not $Forced) { throw "with test signing off, Windows would not load the GPU driver at the next start. $($problems -join ' ') Nothing changed. -Force turns it off all the same." }
     foreach ($p in $problems) { "forced past: $p" }
   }
@@ -518,6 +557,155 @@ function Set-TestSigning([string]$To, [bool]$Forced) {
   if ($r.code -ne 0 -or ($is -ne 'unknown' -and $is -ne $To)) { throw "bcdedit did not set test signing $To (exit code $($r.code)): $($r.text)" }
   "after: test signing is set $To for the next start$(if ($is -eq 'unknown') { ', by bcdedit''s own word: it could not be read back' }). Restart the board for it."
   "To undo: reset-kit.ps1 test-signing $(Get-Other $To)."
+}
+
+# ---- the checklist: what must be right before a step, and each step with its proof ---------------------------------
+$SblGuid = '{bc250acf-1f1e-4c0d-9a51-0b0c250acf01}'
+$EspType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+
+# One line of the checklist. done is $true, $false, or $null when the board did not say.
+function New-Check([string]$Text, $Done, [string]$Detail) { [pscustomobject]@{ text = $Text; done = $Done; detail = $Detail } }
+# Whether a point is as wanted, in this start and for the next one. $null when it could not be read.
+function Test-Point($Point, [string]$Want) {
+  if (-not $Point -or $Point.now -eq 'unknown') { return $null }
+  return ($Point.now -eq $Want -and $Point.next -in $Want, 'unknown')
+}
+# The whole checklist from one set of readings. Nothing here reads the board: Read-Board does that.
+# next names the first step that still has an open line.
+function Get-Steps($R) {
+  $p = @{}; foreach ($x in @($R.points)) { $p[$x.key] = $x }
+  $s = $R.saved
+  $policy = -not @(Get-TestSigningProblems $true $R.policies).Count           # Secure Boot has a line of its own
+  $keys = @($R.keys)
+  $off = $(if ($p['test-signing']) { $p['test-signing'].now -eq 'off' } else { $null })
+  $sections = @(
+    [pscustomobject]@{ step = 0; title = 'Before a step'; checks = @(
+      $(if ($R.windows) { New-Check $R.windows.text $R.windows.done $R.windows.detail } else { New-Check 'Windows 11 of an edition that takes our policy' $null 'not read' })
+      (New-Check 'A backup drive is connected' ([bool]@($R.drives).Count) (@(@($R.drives) | ForEach-Object { "$($_.letter):" }) -join ', '))
+      (New-Check 'A saved copy of the board is on it' ([bool]$s) $(if ($s) { "$($s.folder), $($s.files) files, of $($s.time.ToString('dd-MM-yyyy HH:mm'))$(if ($s.not_copied) { ", $($s.not_copied) NOT copied" })" } else { "make it with 'save'" }))
+      (New-Check 'A restore point of the last 24 hours is there' ([bool]($R.restore -and $R.restore.time -gt $R.now.AddHours(-24))) $(if ($R.restore) { "$($R.restore.time.ToString('dd-MM-yyyy HH:mm')) $($R.restore.text)" } else { 'none' }))
+      (New-Check 'Windows repair screen is on' (Test-Point $p['repair-screen'] 'on') '')
+      (New-Check 'Drive encryption is off' (Test-Point $p['drive-encryption'] 'off') $(if ($p['drive-encryption']) { $p['drive-encryption'].note }))
+      (New-Check 'Memory integrity is off, also for the next start' (Test-Point $p['memory-integrity'] 'off') '')
+      (New-Check 'The bundle of this script is whole' $(if ($R.bundle) { $R.bundle.wrong -eq 0 } else { $null }) $(if ($R.bundle) { "$($R.bundle.version), $($R.bundle.files) files, $($R.bundle.wrong) wrong" } else { "not read: run this from the bundle's board folder" }))) }
+    [pscustomobject]@{ step = 1; title = 'Step 1: the new bc250-sbl.efi'; checks = @(
+      (New-Check 'This start went through bc250-sbl.efi' ([bool]$R.sbl_line) $R.sbl_line)
+      (New-Check 'The program on the EFI partition knows the Secure Boot answer' $(if ($R.esp) { [bool]$R.sbl_knows } else { $null }) '')) }
+    [pscustomobject]@{ step = 2; title = 'Step 2: the keys, and one start with the answer'; checks = @(
+      (New-Check 'pk.esl, kek.esl and db.esl are on the EFI partition' $(if ($R.esp) { $keys.Count -eq 3 } else { $null }) ($keys -join ', '))
+      (New-Check 'bc250-sbl.efi gave the Secure Boot answer in this start' ([string]$R.secure_line -like '*state=on*') $R.secure_line)
+      (New-Check 'Windows says that Secure Boot is on' $(if ($null -eq $R.secure_boot) { $false } else { [bool]$R.secure_boot }) $(if ($null -eq $R.secure_boot) { 'Windows gives no answer: this firmware has no Secure Boot of its own' }))) }
+    [pscustomobject]@{ step = 3; title = 'Step 3: the policy, and the answer at every start'; checks = @(
+      (New-Check 'Our policy file is on the EFI partition' $(if ($R.esp) { [bool]@($R.policy_files).Count } else { $null }) (@($R.policy_files) -join ', '))
+      (New-Check 'secure.on is on the EFI partition' $(if ($R.esp) { [bool]$R.secure_on } else { $null }) '')
+      (New-Check "Windows lists '$TrustPolicyName' as signed, enforced and authorized" $policy '')) }
+    [pscustomobject]@{ step = 4; title = 'Step 4: Reset this PC'; checks = @(
+      (New-Check 'Windows was installed after the saved copy was made' $(if ($s -and $R.installed) { $R.installed -gt $s.time } else { $null }) $(if ($R.installed) { "installed $($R.installed.ToString('dd-MM-yyyy HH:mm'))" }))) }
+    [pscustomobject]@{ step = 5; title = 'Step 5: after the reset'; checks = @(
+      (New-Check 'The SSH server runs' ($R.sshd -eq 'Running') $R.sshd)
+      (New-Check 'Test signing is off in this start' $off '')
+      (New-Check 'Windows can load the driver by the policy' ([bool]($off -and $R.secure_boot -eq $true -and $policy)) '')
+      (New-Check 'The GPU runs our driver' ([bool]($R.gpu_service -eq 'Running' -and [string]$R.gpu -like '*bc250-windows-driver*')) "$($R.gpu), service $($R.gpu_service)")) })
+  $open = @($sections | Where-Object { $_.step -gt 0 -and @($_.checks | Where-Object { $_.done -ne $true }).Count } | Select-Object -First 1)
+  [pscustomobject]@{ sections = $sections; next = $(if ($open.Count) { $open[0].title } else { '' }) }
+}
+# The checklist as lines with a color: [x] done, [ ] open, [?] not read.
+function Get-StepLines($Steps) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  foreach ($sec in @($Steps.sections)) {
+    $lines.Add([pscustomobject]@{ text = $sec.title; color = 'White' })
+    foreach ($c in @($sec.checks)) {
+      $mark = $(if ($null -eq $c.done) { '[?]' } elseif ($c.done) { '[x]' } else { '[ ]' })
+      $lines.Add([pscustomobject]@{ text = "  $mark $($c.text)"; color = $(if ($null -eq $c.done) { 'DarkGray' } elseif ($c.done) { 'Green' } else { 'Yellow' }) })
+      if ($c.detail) { $lines.Add([pscustomobject]@{ text = "        $($c.detail)"; color = 'DarkGray' }) }
+    }
+    $lines.Add([pscustomobject]@{ text = ''; color = 'Gray' })
+  }
+  $lines.Add([pscustomobject]@{ text = 'Step 6: the three game series. Not read here: Win Game Benchmark has the reports.'; color = 'Gray' })
+  $lines.Add([pscustomobject]@{ text = $(if ($Steps.next) { "Next: $($Steps.next)" } else { 'Every step that can be read here is done.' }); color = 'White' })
+  return $lines.ToArray()
+}
+
+# ---- reading the board for the checklist ---------------------------------------------------------------------------
+function Initialize-Firmware {
+  if ('KitFw' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class KitFw {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern uint GetFirmwareEnvironmentVariableW(string name, string guid, byte[] buf, uint size);
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
+  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValueW(string sys, string name, out long luid);
+  [StructLayout(LayoutKind.Sequential, Pack=1)] struct TP { public uint Count; public long Luid; public uint Attr; }
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool AdjustTokenPrivileges(IntPtr tok, bool dis, ref TP tp, uint len, IntPtr prev, IntPtr ret);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  public static int Enable() { IntPtr t; if (!OpenProcessToken(GetCurrentProcess(), 0x28, out t)) return Marshal.GetLastWin32Error();
+    TP tp = new TP(); tp.Count = 1; tp.Attr = 2; if (!LookupPrivilegeValueW(null, "SeSystemEnvironmentPrivilege", out tp.Luid)) return Marshal.GetLastWin32Error();
+    AdjustTokenPrivileges(t, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero); return Marshal.GetLastWin32Error(); }
+  public static byte[] Get(string name, string guid) { byte[] b = new byte[65536]; uint n = GetFirmwareEnvironmentVariableW(name, guid, b, (uint)b.Length);
+    if (n == 0) return null; byte[] r = new byte[n]; Array.Copy(b, r, n); return r; }
+}
+'@
+}
+# A text that bc250-sbl.efi left for this start. Empty when it is not there or cannot be read.
+function Read-FirmwareText([string]$Name) {
+  try { Initialize-Firmware; [void][KitFw]::Enable(); $b = [KitFw]::Get($Name, $SblGuid); if ($null -eq $b) { return '' }; return [Text.Encoding]::ASCII.GetString($b).Trim([char]0, [char]32) }
+  catch { return '' }
+}
+# The EFI partition by its volume name, so it gets no drive letter. Empty when it is not found.
+function Get-EspRoot {
+  try { return [string](@(Get-Partition -ErrorAction Stop | Where-Object { $_.GptType -eq $EspType } | Select-Object -First 1 | ForEach-Object { $_.AccessPaths } | Where-Object { $_ -like '\\?\Volume*' })[0]) }
+  catch { return '' }
+}
+# The newest saved copy on a backup drive: in a drive's own folder or one folder deeper.
+function Read-Saved($Drives) {
+  $best = $null
+  foreach ($d in @($Drives)) {
+    $top = "$($d.letter):\"
+    foreach ($r in @($top) + @(Get-ChildItem -LiteralPath $top -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })) {
+      foreach ($f in @(Get-ChildItem -LiteralPath $r -Directory -Filter '*-before-reset' -ErrorAction SilentlyContinue)) {
+        try { $j = [IO.File]::ReadAllText((Join-Path $f.FullName 'manifest.json')) | ConvertFrom-Json; $t = [datetime]$j.time } catch { continue }
+        if (-not $best -or $t -gt $best.time) { $best = [pscustomobject]@{ folder = $f.FullName; time = $t; files = @($j.files).Count; not_copied = @($j.not_copied).Count } }
+      }
+    }
+  }
+  return $best
+}
+function Read-RestorePoint {
+  try {
+    $r = @(Get-ComputerRestorePoint -ErrorAction Stop | Sort-Object SequenceNumber | Select-Object -Last 1)
+    if ($r.Count) { return [pscustomobject]@{ time = [Management.ManagementDateTimeConverter]::ToDateTime($r[0].CreationTime); text = [string]$r[0].Description } }
+  } catch { }
+  return $null
+}
+# The bundle this script is in: every file of bundle.json against its checksum. $null outside a bundle.
+function Read-Bundle {
+  $f = $(if ($PSScriptRoot) { Join-Path (Split-Path -Parent $PSScriptRoot) 'bundle.json' } else { '' })
+  if (-not $f -or -not [IO.File]::Exists($f)) { return $null }
+  try {
+    $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; $root = Split-Path -Parent $f
+    $wrong = @(@($j.files) | Where-Object { $x = Join-Path $root $_.path; -not [IO.File]::Exists($x) -or (Get-Sha256 $x) -ne [string]$_.sha256 })
+    return [pscustomobject]@{ version = [string]$j.version; files = @($j.files).Count; wrong = $wrong.Count }
+  } catch { return $null }
+}
+function Read-Board {
+  $drives = @(Read-BackupDrives); $esp = Get-EspRoot
+  $there = { param($rel) [bool]($esp -and [IO.File]::Exists($esp + $rel)) }
+  $knows = $false
+  if (& $there 'EFI\bc250\bc250-sbl.efi') {
+    $bytes = [IO.File]::ReadAllBytes($esp + 'EFI\bc250\bc250-sbl.efi')
+    $knows = [Text.Encoding]::Unicode.GetString($bytes).Contains('secure.on') -or [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1).Contains('secure.on')
+  }
+  $ids = @(); if (& $there 'EFI\bc250\policy.txt') { $ids = @([IO.File]::ReadAllLines($esp + 'EFI\bc250\policy.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+  $gpu = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -eq 'DISPLAY' } | ForEach-Object { "$($_.DeviceName) $($_.DriverVersion)" })
+  $svc = Get-CimInstance Win32_SystemDriver -Filter "Name='bc250kmd'" -ErrorAction SilentlyContinue
+  $sshd = Get-Service -Name sshd -ErrorAction SilentlyContinue
+  [pscustomobject]@{ now = (Get-Date); windows = (Read-WindowsFit); drives = $drives; saved = (Read-Saved $drives); restore = (Read-RestorePoint); points = @(Read-Points); bundle = (Read-Bundle)
+    esp = [bool]$esp; sbl_line = (Read-FirmwareText 'Bc250AcpiFix'); sbl_knows = [bool]$knows
+    keys = @('pk.esl', 'kek.esl', 'db.esl' | Where-Object { & $there ('EFI\bc250\keys\' + $_) })
+    secure_line = (Read-FirmwareText 'Bc250Secure'); secure_boot = (Read-SecureBoot); secure_on = (& $there 'EFI\bc250\secure.on')
+    policy_files = @($ids | Where-Object { & $there ('EFI\Microsoft\Boot\CiPolicies\Active\' + $_ + '.cip') }); policies = @(Read-CiPolicies)
+    installed = (Get-CimInstance Win32_OperatingSystem).InstallDate; sshd = $(if ($sshd) { [string]$sshd.Status } else { 'not there' })
+    gpu = ($gpu -join ', '); gpu_service = $(if ($svc) { [string]$svc.State } else { 'not there' }) }
 }
 
 # ---- the menu ------------------------------------------------------------------------------------------------------
@@ -530,9 +718,10 @@ function Show-ResetMenu {
     Write-Host ''
     Write-Host '  BC-250 reset kit: the settings around a reset of Windows' -ForegroundColor White
     Write-Host ''
-    foreach ($l in @(Get-CheckLines $points $drives)) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }
+    foreach ($l in @(Get-CheckLines $points $drives (Read-WindowsFit))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }
     Write-Host ''
     Write-Host ("  S  Save the board$(if ($drives.Count) { " to $($drives[0].letter):\bc250-reset" })") -ForegroundColor $(if ($drives.Count) { 'Gray' } else { 'DarkGray' })
+    Write-Host '  T  Show the checklist: the steps and their proof'
     Write-Host '  W  Show the way back'
     Write-Host '  R  Read again'
     Write-Host '  Q  Quit'
@@ -540,6 +729,7 @@ function Show-ResetMenu {
     if ($do.kind -eq 'quit') { return }
     if ($do.kind -eq 'read') { continue }
     if ($do.kind -eq 'way-back') { Get-WayBack | Out-Host; continue }
+    if ($do.kind -eq 'steps') { Write-Host ''; foreach ($l in @(Get-StepLines (Get-Steps (Read-Board)))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }; continue }
     if ($do.kind -eq 'message') { Write-Host ''; Write-Host ('  ' + $do.text) -ForegroundColor $do.color; continue }
     Write-Host ('  ' + $do.question)
     if (([string](Read-Host '  Type yes or no')).Trim().ToLower() -ne 'yes') { Write-Host '  nothing was changed'; continue }
@@ -562,14 +752,15 @@ try {
     'ssh'      { if (-not $Value -and [IO.File]::Exists((Join-Path $PSScriptRoot 'manifest.json'))) { $Value = $PSScriptRoot }
                  Invoke-Ssh $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'ssh-off'  { Invoke-SshOff | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
-    'checks'   { $d = @(Read-BackupDrives); Get-CheckLines @(Read-Points) $d | ForEach-Object { $_.text } | Out-Host; if (-not $d.Count) { $Failed = $true } }
+    'checks'   { $d = @(Read-BackupDrives); $w = Read-WindowsFit; Get-CheckLines @(Read-Points) $d $w | ForEach-Object { $_.text } | Out-Host; if (-not $d.Count -or $w.done -eq $false) { $Failed = $true } }
     'memory-integrity' { Set-MemoryIntegrity $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'drive-encryption' { Set-DriveEncryption $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'repair-screen'    { Set-RepairScreen $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'test-signing'     { Set-TestSigning $Value $Force.IsPresent | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
+    'steps'    { Get-StepLines (Get-Steps (Read-Board)) | ForEach-Object { $_.text } | Out-Host }
     'menu'     { Show-ResetMenu }
     'way-back' { Get-WayBack | Out-Host }
-    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 40 | Select-Object -Skip 1 | Out-Host; exit 1 }
+    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 44 | Select-Object -Skip 1 | Out-Host; exit 1 }
   }
 } catch { $Lines.Add("STOPPED: $($_.Exception.Message)"); throw }
 finally {
