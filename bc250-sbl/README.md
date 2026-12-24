@@ -217,6 +217,7 @@ powershell -ExecutionPolicy Bypass -File tools\secure-keys.ps1 status           
 | `lists` | Writes the three key lists to `board\keys` in the key folder | Delete the files |
 | `policy` | Writes `policy\policy.xml` and the signed `board\{identifier}.cip` in the key folder | Delete the files. The identifier and the version stay in `record.json` |
 | `backup <folder>` | Writes the PK, the KEK and the driver's signing key with their private halves to the folder, as three `.pfx` files under your password | Delete the files |
+| `retire` | Removes the driver signing certificates of an older date from your certificate store, private keys included. The one the build signs with stays | None: a removed private key cannot be brought back. The public half is kept in the folder `retired` |
 
 The key folder is `C:\Projects\keys\bc250-secure-boot`, beside the driver's signing key. The script refuses a key
 folder or a backup folder inside a git repository. The folder `board` in it holds public files only. Copy it to the

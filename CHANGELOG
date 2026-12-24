@@ -1,3 +1,7 @@
+Changelog: 24-12-2026 15:20:35
+
+Added. `secure-keys.ps1 retire` removes the driver signing certificates of an older date from the build computer's certificate store, private keys included. The one the build signs with stays, and the public half of each removed one is kept. `status` names them.
+
 Changelog: 24-12-2026 15:18:12
 
 Added. Build 7 of the pin `v0.7.216.122-tester.39v10`: `$Build` in `build.ps1` is 7, so the next release is `v0.7.216.122-bc250.7`.

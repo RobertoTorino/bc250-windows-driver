@@ -133,6 +133,21 @@ try {
     $out = @(Show-Status)
     Check 'status: a backup on a drive that is not connected is named as such' @($out | Where-Object { $_ -like "backup of these keys: *, in $($letter):\keys\backup (not reachable now)" }).Count 1
     Check 'status: and it still counts' $out[-1] 'ready for the board: yes'
+    # an older driver certificate beside the one the build signs with
+    Check 'retire: nothing to do without an older certificate' (@(Invoke-Retire)[0] -like 'no driver certificate of an older date*Nothing changed.') $true
+    $older = New-SelfSignedCertificate -Type CodeSigningCert -Subject $DriverSubject -CertStoreLocation $Store -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -NotBefore (Get-Date).AddDays(-5) -NotAfter (Get-Date).AddDays(2)
+    Check 'retire: the build still signs with the newest' (Get-StoreCert $DriverSubject).Thumbprint $drv.Thumbprint
+    Check 'status: the older certificate is named' @(Show-Status | Where-Object { $_ -like 'driver certificates of an older date: 1, not used by the build*' }).Count 1
+    $rec = Read-Record; $named = $rec.policy_driver; $rec.policy_driver = $older.Thumbprint; Save-Record $rec
+    Check 'retire: refused for the certificate the policy names' ((Throws { Invoke-Retire }) -like "the policy names the driver certificate $($older.Thumbprint)*Nothing changed.") $true
+    Check 'retire: and that certificate is still there' (Test-Path -LiteralPath (Join-Path $Store $older.Thumbprint)) $true
+    $rec = Read-Record; $rec.policy_driver = $named; Save-Record $rec
+    $out = @(Invoke-Retire)
+    Check 'retire: the older certificate is gone, with its copy' @(Get-ChildItem $Store, Cert:\CurrentUser\CA | Where-Object { $_.Thumbprint -eq $older.Thumbprint }).Count 0
+    Check 'retire: the one the build signs with stays, with its private key' "$((Get-StoreCert $DriverSubject).Thumbprint)" $drv.Thumbprint
+    Check 'retire: the public half is kept' (Test-Path -LiteralPath (Join-Path $KeyDir "retired\driver-$($older.Thumbprint).cer")) $true
+    Check 'retire: it says what it removed' ($out[0] -like "removed the driver certificate $($older.Thumbprint) of *, with its private key.*") $true
+    Check 'status: no older certificate is named anymore' @(Show-Status | Where-Object { $_ -like 'driver certificates of an older date*' }).Count 0
   }
 } finally {
   foreach ($c in @(Get-ChildItem $Store | Where-Object { $_.Subject -like "*$tag" })) { Remove-Item -LiteralPath (Join-Path $Store $c.Thumbprint) -DeleteKey -ErrorAction SilentlyContinue }

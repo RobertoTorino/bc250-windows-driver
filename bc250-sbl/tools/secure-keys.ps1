@@ -18,6 +18,10 @@
 #   powershell -ExecutionPolicy Bypass -File secure-keys.ps1 backup <folder>
 #       asks for a password and writes the PK, the KEK and the driver's signing key, private halves included, to the
 #       folder as .pfx files, with the public files beside them. It reads each file back. Name another drive.
+#   powershell -ExecutionPolicy Bypass -File secure-keys.ps1 retire
+#       removes the driver signing certificates of an older date from this user's certificate store, private keys
+#       included. The one the build signs with stays. The public half of each is kept in <key folder>\retired.
+#       A removed private key cannot be brought back.
 # The private keys stay in the certificate store and in the backups. The key folder, C:\Projects\keys\bc250-secure-boot
 # unless -KeyDir names another, is outside every repository: the script refuses a folder inside one. The folder
 # <key folder>\board holds public files only, and is what goes to the board for board\install.ps1 keys and policy.
@@ -239,12 +243,39 @@ function Invoke-Backup([string]$Folder) {
   if ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Folder)) -eq [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($KeyDir))) { "This backup is on the drive of the key folder. Make one on another drive too." }
 }
 
+# The driver signing certificates in this user's store that the build does not sign with: every one of that name but
+# the one Get-StoreCert gives.
+function Get-OldDriverCerts {
+  $now = Get-StoreCert $DriverSubject
+  if (-not $now) { return @() }
+  return @(Get-ChildItem $Store | Where-Object { $_.Subject -eq $DriverSubject -and $_.Thumbprint -ne $now.Thumbprint } | Sort-Object NotBefore)
+}
+# Removes them, private keys included. The public half of each is kept in <key folder>\retired first.
+function Invoke-Retire {
+  Assert-KeyDir
+  $now = Get-StoreCert $DriverSubject; $old = @(Get-OldDriverCerts)
+  if (-not $old.Count) { "no driver certificate of an older date in this user's certificate store. Nothing changed."; return }
+  $rec = Read-Record
+  foreach ($c in $old) { if ($rec.policy_driver -eq $c.Thumbprint) { throw "the policy names the driver certificate $($c.Thumbprint), and the build signs with $($now.Thumbprint). Run 'policy' first. Nothing changed." } }
+  $dir = Join-Path $KeyDir 'retired'; New-Item -ItemType Directory -Force $dir | Out-Null
+  foreach ($c in $old) {
+    $f = Join-Path $dir "driver-$($c.Thumbprint).cer"; [IO.File]::WriteAllBytes($f, $c.Export('Cert'))
+    Remove-Item -LiteralPath (Join-Path $Store $c.Thumbprint) -DeleteKey
+    # Windows keeps a copy of a self-signed certificate, without its key, among the intermediate certificates
+    foreach ($copy in @(Get-ChildItem Cert:\CurrentUser\CA | Where-Object { $_.Thumbprint -eq $c.Thumbprint })) { Remove-Item -LiteralPath (Join-Path 'Cert:\CurrentUser\CA' $copy.Thumbprint) -ErrorAction SilentlyContinue }
+    "removed the driver certificate $($c.Thumbprint) of $($c.NotBefore.ToString('dd-MM-yyyy')), with its private key. Its public half is kept as $f"
+  }
+  "The build signs with $($now.Thumbprint). A removed private key cannot be brought back."
+}
+
 function Show-Status {
   "key folder: $KeyDir" + $(if (Test-Path -LiteralPath $KeyDir) { '' } else { ' (not there yet)' })
   $pk = Get-StoreCert $PkSubject; $kek = Get-StoreCert $KekSubject; $drv = Get-StoreCert $DriverSubject
   foreach ($k in @(@('PK', $PkSubject, $pk), @('KEK', $KekSubject, $kek), @('driver', $DriverSubject, $drv))) {
     "$($k[0]): " + $(if ($k[2]) { "$($k[1]), thumbprint $($k[2].Thumbprint), until $($k[2].NotAfter.ToString('dd-MM-yyyy')), with its private key" } else { "NOT in this user's certificate store ($($k[1]))" })
   }
+  $older = @(Get-OldDriverCerts)
+  if ($older.Count) { "driver certificates of an older date: $($older.Count), not used by the build ('retire' removes them)" }
   $rec = $(if (Test-Path -LiteralPath $KeyDir) { Read-Record } else { $null })
   $need = @()
   if (-not $pk -or -not $kek) { $need += "the keys ('keys')" }
@@ -273,5 +304,6 @@ switch ($Action) {
   'lists'  { Invoke-Lists | Write-Out }
   'policy' { Invoke-Policy | Write-Out }
   'backup' { Invoke-Backup $Value | Write-Out }
-  default  { Get-Content -LiteralPath $PSCommandPath -TotalCount 25 | Select-Object -Skip 1; exit 1 }
+  'retire' { Invoke-Retire | Write-Out }
+  default  { Get-Content -LiteralPath $PSCommandPath -TotalCount 29 | Select-Object -Skip 1; exit 1 }
 }
