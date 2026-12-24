@@ -10,6 +10,14 @@
 #       listed, and the run goes on.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 check <saved folder>
 #       checks every saved file against manifest.json. It changes nothing.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 reset [-Force]
+#       the reset itself: Reset this PC with Keep my files, started by Windows' own reset method. Nobody clicks
+#       through Settings. It refuses unless a saved copy of the last 6 hours is on the backup drive, Windows' repair
+#       screen is on, drive encryption is off and the steps 1 to 3 of the checklist are done. -Force passes the steps
+#       only. It asks for a yes first. It removes every installed program and game. There is no undo.
+#   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 after-reset [<saved folder>]
+#       the first step after the reset: ssh, a capture of the logs that the reset left, and the checklist. The file
+#       AFTER-THE-RESET.cmd beside the saved folder starts it with a double-click.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 ssh [<saved folder>]
 #       after the reset. Without a folder it takes the folder this script is in. It installs Windows' OpenSSH Server
 #       when it is missing, puts the saved server keys, its settings and the allowed keys back, starts the service,
@@ -20,7 +28,7 @@
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 way-back
 #       prints the way back for a Windows that does not start with the Secure Boot answer of bc250-sbl.efi on.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 menu
-#       the five points below as a list to choose from, with save and the way back.
+#       the five points below as a list to choose from, with save, the reset and the way back.
 #   powershell -ExecutionPolicy Bypass -File reset-kit.ps1 checks
 #       reads the five points: memory integrity, drive encryption, Windows' repair screen, test signing and the
 #       backup drive. Above them it says whether this Windows fits: Windows 11, version 24H2 or later, and not
@@ -51,7 +59,8 @@
 #       encryption on, shows why it does not turn.
 #
 # The saved folder holds the board's SSH server keys and your allowed keys: keep that drive to yourself.
-# ssh, ssh-off, holds and sound write what they print to C:\bc250\logs. Windows PowerShell 5.1.
+# ssh, ssh-off, holds, sound, reset and after-reset write what they print to C:\bc250\logs. reset and after-reset
+# write it to reset-log.txt in the saved folder too. Windows PowerShell 5.1.
 param([Parameter(Position = 0)][string]$Action = '', [Parameter(Position = 1)][string]$Value = '', [switch]$Force)
 $ErrorActionPreference = 'Stop'
 # Started from PowerShell 7, Windows PowerShell gets its module folders, and then misses its own commands.
@@ -455,9 +464,10 @@ function Get-MenuAction([string]$Answer, $Points, $Drives) {
     if (@($Drives).Count) { return (& $say 'message' 'The backup drive switch is on by itself, because a drive is connected. It goes off when the drive is taken away.' 'Gray') }
     return (& $say 'message' 'The backup drive switch cannot be turned by hand. It goes on by itself when a disk or a stick with its own drive letter is connected. Connect one, then choose R.' 'Yellow')
   }
-  if ($a -notin '1', '2', '3', '4', 'S') { return (& $say 'message' "'$a' is not in the list" 'Gray') }
+  if ($a -notin '1', '2', '3', '4', 'S', 'X') { return (& $say 'message' "'$a' is not in the list" 'Gray') }
   if (-not @($Drives).Count) { return (& $say 'message' $NoDrive 'Red') }
   if ($a -eq 'S') { $to = "$(@($Drives)[0].letter):\bc250-reset"; return (& $say 'run' '' '' "Save the board to $($to)? It changes nothing on the board." @('save', $to)) }
+  if ($a -eq 'X') { return (& $say 'run' '' '' 'Reset Windows now, with Keep my files? Every installed program and game goes. There is no undo.' @('reset', 'yes')) }
   $p = @($Points)[[int]$a - 1]
   if ($p.next -eq 'unknown') { return (& $say 'message' "$($p.name): its state could not be read, so it is not switched here." 'Yellow') }
   $to = Get-Other $p.next
@@ -717,13 +727,132 @@ function Read-Board {
   $gpu = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -eq 'DISPLAY' } | ForEach-Object { "$($_.DeviceName) $($_.DriverVersion)" })
   $svc = Get-CimInstance Win32_SystemDriver -Filter "Name='bc250kmd'" -ErrorAction SilentlyContinue
   $sshd = Get-Service -Name sshd -ErrorAction SilentlyContinue
-  [pscustomobject]@{ now = (Get-Date); windows = (Read-WindowsFit); drives = $drives; saved = (Read-Saved $drives); restore = (Read-RestorePoint); points = @(Read-Points); bundle = (Read-Bundle)
+  [pscustomobject]@{ now = (Get-Date); board = (Read-BoardName); windows = (Read-WindowsFit); drives = $drives; saved = (Read-Saved $drives); restore = (Read-RestorePoint); points = @(Read-Points); bundle = (Read-Bundle)
     esp = [bool]$esp; sbl_line = (Read-FirmwareText 'Bc250AcpiFix'); sbl_knows = [bool]$knows
     keys = @('pk.esl', 'kek.esl', 'db.esl' | Where-Object { & $there ('EFI\bc250\keys\' + $_) })
     secure_line = (Read-FirmwareText 'Bc250Secure'); secure_boot = (Read-SecureBoot); secure_on = (& $there 'EFI\bc250\secure.on')
     policy_files = @($ids | Where-Object { & $there ('EFI\Microsoft\Boot\CiPolicies\Active\' + $_ + '.cip') }); policies = @(Read-CiPolicies)
     installed = (Get-CimInstance Win32_OperatingSystem).InstallDate; sshd = $(if ($sshd) { [string]$sshd.Status } else { 'not there' })
     gpu = ($gpu -join ', '); gpu_service = $(if ($svc) { [string]$svc.State } else { 'not there' }) }
+}
+
+# ---- the reset itself, and the first step after it ------------------------------------------------------------------
+# Windows has a program way to "Reset this PC, Keep my files": the method doWipePersistUserData of its reset provider
+# (the RemoteWipe CSP). It answers to Windows' own account only, so a task of that account calls it once.
+# No other method of that provider is named in this script: the others remove the user's files too.
+$ResetTask = 'bc250-reset-kit-reset'
+$ResetMethod = 'doWipePersistUserDataMethod'
+$SavedMaxHours = 6                                   # a saved copy older than this does not count for the reset
+$AfterName = 'AFTER-THE-RESET.cmd'
+$BoardName = 'BC-250'                                # the reset starts on this board only
+$ResetCode = @'
+$ErrorActionPreference = 'Stop'
+try {
+  $n = 'root\cimv2\mdm\dmmap'
+  $i = Get-CimInstance -Namespace $n -ClassName 'MDM_RemoteWipe' -Filter "ParentID='./Vendor/MSFT' and InstanceID='RemoteWipe'"
+  $p = New-Object Microsoft.Management.Infrastructure.CimMethodParametersCollection
+  $p.Add([Microsoft.Management.Infrastructure.CimMethodParameter]::Create('param', '', 'String', 'In'))
+  $r = (New-CimSession).InvokeMethod($n, $i, 'RESET-METHOD', $p)
+  [IO.File]::WriteAllText('RESET-ANSWER', 'returned ' + $r.ReturnValue.Value)
+} catch { [IO.File]::WriteAllText('RESET-ANSWER', 'failed: ' + $_.Exception.Message) }
+'@
+
+# Why the reset must not start. Empty when it may. A line with steps = $true is one that -Force passes.
+function Get-ResetProblems($R) {
+  $p = @{}; foreach ($x in @($R.points)) { $p[$x.key] = $x }
+  $say = { param($text, $steps) [pscustomobject]@{ text = [string]$text; steps = [bool]$steps } }
+  $out = @()
+  if ([string]$R.board -notlike "*$BoardName*") { $out += (& $say "This computer is not a $($BoardName): '$($R.board)'.") }
+  if ($R.windows -and $R.windows.done -eq $false) { $out += (& $say $R.windows.detail) }
+  if (-not @($R.drives).Count) { $out += (& $say 'No backup drive is connected.') }
+  elseif (-not $R.saved) { $out += (& $say "No saved copy of the board is on the backup drive. Make it with 'save'.") }
+  elseif ($R.saved.time -lt $R.now.AddHours(-$SavedMaxHours)) { $out += (& $say "The saved copy is of $($R.saved.time.ToString('dd-MM-yyyy HH:mm')), older than $SavedMaxHours hours. Make a new one with 'save'.") }
+  elseif ($R.saved.not_copied) { $out += (& $say "The saved copy misses $($R.saved.not_copied) files. Make a new one with 'save'.") }
+  if ((Test-Point $p['repair-screen'] 'on') -ne $true) { $out += (& $say "Windows' repair screen is not on. The reset runs in it: reset-kit.ps1 repair-screen on.") }
+  if ((Test-Point $p['drive-encryption'] 'off') -ne $true) { $out += (& $say 'Drive encryption is not off: reset-kit.ps1 drive-encryption off.') }
+  foreach ($sec in @((Get-Steps $R).sections | Where-Object { $_.step -in 1, 2, 3 })) {
+    if (@($sec.checks | Where-Object { $_.done -ne $true }).Count) { $out += (& $say "'$($sec.title)' is not done. Without it the reset does not make Windows trust our policy." $true) }
+  }
+  return $out
+}
+# What the owner reads before the yes.
+function Get-ResetPlan($R) {
+  @("This starts Reset this PC with Keep my files, by Windows' own reset method. Nobody clicks through Settings."
+    'What goes: every installed program and game, the drivers they brought, the settings of Windows and the SSH server.'
+    "What stays, by Microsoft's word: your own files in C:\Users. The EFI partition stays too: bc250-sbl.efi, the keys and the policy."
+    "The saved copy: $($R.saved.folder), $($R.saved.files) files, of $($R.saved.time.ToString('dd-MM-yyyy HH:mm'))."
+    'Windows prepares the reset and restarts by itself, more than once. That can take an hour or two. Do not switch the board off.'
+    "After it: sign in, open $(Split-Path -Parent $R.saved.folder) in Explorer and double-click $AfterName. Choose Yes."
+    'There is no undo. The saved copy and a new download of the games bring back what is gone.')
+}
+function Read-BoardName { $b = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; return "$($b.Manufacturer) $($b.Product)".Trim() }
+function Invoke-Capture([string[]]$Arguments) {
+  $c = Join-Path $PSScriptRoot 'capture.ps1'
+  if (-not [IO.File]::Exists($c)) { return 'capture.ps1 is not beside this script: no capture was taken' }
+  $r = Invoke-Exe (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $c) + $Arguments)
+  return [string](@($r.lines) | Select-Object -Last 1)
+}
+# The starter for after the reset, beside the saved folder: a double-click, a yes, and after-reset runs.
+function Get-AfterCmd([string]$FolderName) {
+  @('@echo off'
+    'rem Made by reset-kit.ps1 reset. Start it after the reset of Windows, with a double-click.'
+    'rem It asks for administrator rights. Then it puts the SSH server back, saves the logs of the reset and shows the checklist.'
+    ('powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process powershell -Verb RunAs -ArgumentList ''-NoProfile'',''-ExecutionPolicy'',''Bypass'',''-NoExit'',''-File'',''\"%~dp0' + $FolderName + '\reset-kit.ps1\"'',''after-reset''"'))
+}
+# Calls Windows' reset method from a task of Windows' own account, and gives its answer. 'returned 0' means taken.
+function Start-WindowsReset([string]$AnswerFile) {
+  $b = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue                    # read here once more, on purpose
+  if ("$($b.Manufacturer) $($b.Product)" -notlike "*$BoardName*") { throw "this computer is not a $BoardName. Nothing changed." }
+  Remove-Item -LiteralPath $AnswerFile -Force -ErrorAction SilentlyContinue
+  $code = $ResetCode.Replace('RESET-METHOD', $ResetMethod).Replace('RESET-ANSWER', $AnswerFile)
+  $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $action = New-ScheduledTaskAction -Execute $shell -Argument ('-NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
+  Register-ScheduledTask -TaskName $ResetTask -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest) -Force | Out-Null
+  Start-ScheduledTask -TaskName $ResetTask
+  for ($i = 0; $i -lt 60 -and -not [IO.File]::Exists($AnswerFile); $i++) { Start-Sleep -Seconds 2 }
+  if (-not [IO.File]::Exists($AnswerFile)) { return 'no answer within 2 minutes' }
+  Unregister-ScheduledTask -TaskName $ResetTask -Confirm:$false -ErrorAction SilentlyContinue
+  return [IO.File]::ReadAllText($AnswerFile).Trim()
+}
+function Write-ResetLine([string]$File, [string]$Text) {
+  try { [IO.File]::AppendAllText($File, $Text + [Environment]::NewLine, $Utf8) } catch { }
+  $Text
+}
+function Invoke-Reset([string]$Answer, [bool]$Forced) {
+  if (-not (Test-Admin)) { throw 'run this in an administrator PowerShell. Nothing changed.' }
+  $R = Read-Board
+  $problems = @(Get-ResetProblems $R)
+  $stop = @($problems | Where-Object { -not ($Forced -and $_.steps) })
+  if ($stop.Count) { throw "the reset does not start. $(@($stop | ForEach-Object { $_.text }) -join ' ') Nothing changed.$(if (@($stop | Where-Object { -not $_.steps }).Count -eq 0) { ' -Force starts it all the same.' })" }
+  $dir = $R.saved.folder; $log = Join-Path $dir 'reset-log.txt'
+  Write-ResetLine $log "reset-kit.ps1 reset, $((Get-Date).ToString('dd-MM-yyyy HH:mm:ss'))"
+  foreach ($p in $problems) { Write-ResetLine $log "forced past: $($p.text)" }
+  foreach ($l in @(Get-ResetPlan $R)) { Write-ResetLine $log $l }
+  if ($Answer -ne 'yes') { $Answer = ([string](Read-Host 'Type yes to start the reset of Windows')).Trim().ToLower() }
+  if ($Answer -ne 'yes') { Write-ResetLine $log 'No yes was given. Nothing changed.'; return }
+  foreach ($tool in 'reset-kit.ps1', 'capture.ps1') {
+    $t = Join-Path $PSScriptRoot $tool
+    if ([IO.File]::Exists($t) -and $PSScriptRoot -ne $dir) { Copy-Item -LiteralPath $t -Destination (Join-Path $dir $tool) -Force }
+  }
+  $after = Join-Path (Split-Path -Parent $dir) $AfterName
+  [IO.File]::WriteAllLines($after, [string[]]@(Get-AfterCmd (Split-Path -Leaf $dir)), (New-Object Text.ASCIIEncoding))
+  Write-ResetLine $log "for after the reset: $after, and this script in $dir"
+  Write-ResetLine $log (Invoke-Capture @('before-reset', '-Folder', (Join-Path $dir 'capture')))
+  Write-ResetLine $log "asking Windows for the reset, $((Get-Date).ToString('HH:mm:ss'))"
+  $answer = Start-WindowsReset (Join-Path $LogDir 'reset-answer.txt')
+  Write-ResetLine $log "Windows' answer: $answer"
+  if ($answer -eq 'returned 0') { Write-ResetLine $log 'Windows took the reset. It restarts by itself: leave the board alone until it asks you to sign in.'; return }
+  $script:Failed = $true
+  Write-ResetLine $log "Windows did not confirm the reset. If the board does not restart within 10 minutes, nothing was changed.$(if ($answer -like 'no answer*') { " The task $ResetTask is still there. It has no trigger and starts only by hand." })"
+}
+function Invoke-AfterReset([string]$Dir) {
+  if (-not $Dir -or -not [IO.Directory]::Exists($Dir)) { throw "the saved folder '$Dir' is not there. Nothing changed." }
+  $log = Join-Path $Dir 'reset-log.txt'
+  Write-ResetLine $log "reset-kit.ps1 after-reset, $((Get-Date).ToString('dd-MM-yyyy HH:mm:ss'))"
+  foreach ($l in @(Invoke-Ssh $Dir)) { Write-ResetLine $log ([string]$l) }
+  Write-ResetLine $log (Invoke-Capture @('after-reset', '-Reset', '-Hours', '48'))
+  Write-ResetLine $log ''
+  foreach ($l in @(Get-StepLines (Get-Steps (Read-Board)))) { Write-ResetLine $log $l.text }
 }
 
 # ---- does the board still hold -------------------------------------------------------------------------------------
@@ -1191,6 +1320,7 @@ function Show-ResetMenu {
     foreach ($l in @(Get-CheckLines $points $drives (Read-WindowsFit))) { Write-Host ('  ' + $l.text) -ForegroundColor $l.color }
     Write-Host ''
     Write-Host ("  S  Save the board$(if ($drives.Count) { " to $($drives[0].letter):\bc250-reset" })") -ForegroundColor $(if ($drives.Count) { 'Gray' } else { 'DarkGray' })
+    Write-Host '  X  Reset Windows: Reset this PC with Keep my files' -ForegroundColor $(if ($drives.Count) { 'Gray' } else { 'DarkGray' })
     Write-Host '  T  Show the checklist: the steps and their proof'
     Write-Host '  H  Show whether the board holds: as before, and nothing left of an older install'
     Write-Host '  P  Play three beeps and measure the sound signal'
@@ -1227,6 +1357,9 @@ try {
     'check'    { Invoke-Check $Value | Out-Host }
     'ssh'      { if (-not $Value -and [IO.File]::Exists((Join-Path $PSScriptRoot 'manifest.json'))) { $Value = $PSScriptRoot }
                  Invoke-Ssh $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
+    'reset'    { Invoke-Reset $Value.Trim().ToLower() $Force.IsPresent | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
+    'after-reset' { if (-not $Value -and [IO.File]::Exists((Join-Path $PSScriptRoot 'manifest.json'))) { $Value = $PSScriptRoot }
+                 Invoke-AfterReset $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'ssh-off'  { Invoke-SshOff | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
     'checks'   { $d = @(Read-BackupDrives); $w = Read-WindowsFit; Get-CheckLines @(Read-Points) $d $w | ForEach-Object { $_.text } | Out-Host; if (-not $d.Count -or $w.done -eq $false) { $Failed = $true } }
     'memory-integrity' { Set-MemoryIntegrity $Value | ForEach-Object { $Lines.Add([string]$_); $_ | Out-Host } }
@@ -1240,11 +1373,11 @@ try {
     'sound'    { 'Listen: three seconds of silence, then three beeps.' | Out-Host; $t = Get-SoundTest (Read-SoundTest); foreach ($l in @(Get-SoundLines $t)) { $Lines.Add([string]$l.text); Write-Host $l.text -ForegroundColor $l.color }; if ($t.open) { $Failed = $true } }
     'menu'     { Show-ResetMenu }
     'way-back' { Get-WayBack | Out-Host }
-    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 54 | Select-Object -Skip 1 | Out-Host; exit 1 }
+    default    { Get-Content -LiteralPath $PSCommandPath -TotalCount 63 | Select-Object -Skip 1 | Out-Host; exit 1 }
   }
 } catch { $Lines.Add("STOPPED: $($_.Exception.Message)"); throw }
 finally {
   if ($Action -eq 'save' -and $SavedDir) { Write-Lines (Join-Path $SavedDir 'save-log.txt') $Lines.ToArray() }
-  elseif ($Action -in 'ssh', 'ssh-off', 'memory-integrity', 'drive-encryption', 'repair-screen', 'test-signing', 'holds', 'sound') { Write-Lines $LogFile $Lines.ToArray() }
+  elseif ($Action -in 'reset', 'after-reset', 'ssh', 'ssh-off', 'memory-integrity', 'drive-encryption', 'repair-screen', 'test-signing', 'holds', 'sound') { Write-Lines $LogFile $Lines.ToArray() }
 }
 if ($Failed) { exit 1 }

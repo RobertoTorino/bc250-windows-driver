@@ -1,3 +1,7 @@
+Changelog: 24-12-2026 16:03:46
+
+Added. `reset-kit.ps1 reset` starts Reset this PC with Keep my files by Windows' own reset method, so nobody clicks through the Settings of Windows. It starts only on a BC-250 with a saved copy of the last 6 hours on the backup drive. Windows' repair screen must be on, drive encryption off, and the steps 1 to 3 of the checklist done. The menu starts it with X. `reset-kit.ps1 after-reset` is the first step after the reset: the SSH server, a capture of the logs that the reset left, and the checklist. The file `AFTER-THE-RESET.cmd` on the backup drive starts it with a double-click.
+
 Changelog: 24-12-2026 15:20:35
 
 Added. `secure-keys.ps1 retire` removes the driver signing certificates of an older date from the build computer's certificate store, private keys included. The one the build signs with stays, and the public half of each removed one is kept. `status` names them.

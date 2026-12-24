@@ -168,7 +168,7 @@ A capture holds names and settings of the board. Read it before you share it.
 ## Save the board before a reset
 
 Reset this PC removes the programs and their data, also with "Keep my files".
-`reset-kit.ps1` saves that data to another drive first. After the reset it puts the SSH server back.
+`reset-kit.ps1` saves that data to another drive first. It starts the reset itself, and it puts the SSH server back afterward.
 
 Before the reset, in an administrator PowerShell, in the bundle's `board` folder:
 
@@ -196,10 +196,61 @@ The command `reset-kit.ps1 check <saved folder>` checks the copies again later.
 
 The saved folder holds the board's SSH server keys and your allowed keys. Keep that drive to yourself.
 
+### Start the reset
+
+The reset is Reset this PC with "Keep my files". Our script starts it, so nobody clicks through the Settings of Windows.
+Run this in an administrator PowerShell, in the bundle's `board` folder. The menu starts it with the choice X.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File reset-kit.ps1 reset
+```
+
+The reset starts only when all of this is right:
+
+- The computer is a BC-250.
+- A saved copy of the last 6 hours is on the backup drive, with no file missing.
+- Windows' repair screen is on, and drive encryption is off.
+- The steps 1 to 3 of the checklist are done. The switch `-Force` passes this line only.
+
+The command then says what goes and what stays, and it asks for a yes. After the yes it does this:
+
+- It puts its own script and `capture.ps1` in the saved folder, and it writes `AFTER-THE-RESET.cmd` beside that folder.
+- It takes a capture named `before-reset` into the saved folder.
+- It asks Windows for the reset, with Windows' own method `doWipePersistUserData`. Microsoft says that it equals "Keep my files".
+- Windows takes that call from its own account only. So the script makes the task `bc250-reset-kit-reset` for that account, starts it once and removes it.
+
+This is what the reset changes:
+
+- Every installed program and game goes, with the drivers they brought. The SSH server goes too.
+- The settings of Windows go back to their first state.
+- Microsoft says that your own files in `C:\Users` stay.
+- The EFI partition stays, with `bc250-sbl.efi`, the keys and the policy.
+
+Windows restarts by itself, more than once. Do not switch the board off.
+There is no undo. The saved copy and a new download of the games bring back what is gone.
+What the command printed is in `reset-log.txt` in the saved folder.
+
+The reset by this command has not been tried on a board yet.
+
+### The first step after the reset
+
+Sign in. Open the folder `bc250-reset` on the backup drive in Explorer, and double-click `AFTER-THE-RESET.cmd`.
+Choose Yes when Windows asks. A window opens and runs this from the saved folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File reset-kit.ps1 after-reset
+```
+
+It does three things, and it writes them to `reset-log.txt` in the saved folder:
+
+1. It puts the SSH server back. The next section says what that changes.
+2. It runs `capture.ps1 after-reset -Reset -Hours 48`, which saves the logs that the reset left behind.
+3. It prints the checklist, with the next step.
+
 ### Put the SSH server back after the reset
 
 The reset removes OpenSSH Server, so no other PC reaches the board.
-Run this in an administrator PowerShell, in the saved folder:
+The step `after-reset` puts it back. To run that part alone, use an administrator PowerShell in the saved folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File reset-kit.ps1 ssh
@@ -216,7 +267,7 @@ This is what it changes:
 Nothing else stops working. The undo is `reset-kit.ps1 ssh-off`. It stops the service and sets it to start by hand.
 The files and the firewall rule stay. What the two commands print is also in `C:\bc250\logs`.
 
-Then run `capture.ps1 after-reset -Reset -Hours 48`. It saves the logs that the reset left behind.
+After `ssh` alone, run `capture.ps1 after-reset -Reset -Hours 48` too. It saves the logs that the reset left behind.
 
 ## Check and switch the settings around a reset
 

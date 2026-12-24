@@ -189,6 +189,7 @@ def test_the_way_back_is_the_same_in_the_script_and_in_the_wiki(tmp_path):
 def test_no_action_prints_the_help_and_changes_nothing():
     done = kit()
     assert done.returncode == 1 and "reset-kit.ps1 save" in done.stdout and "reset-kit.ps1 test-signing on|off" in done.stdout
+    assert "reset-kit.ps1 reset [-Force]" in done.stdout and "reset-kit.ps1 after-reset" in done.stdout and "Windows PowerShell 5.1." in done.stdout
     assert "param(" not in done.stdout
 
 
@@ -354,7 +355,7 @@ def test_a_choice_of_the_menu_asks_runs_or_only_explains():
 $enc = @($p[0], (Get-DriveEncryption @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyEncrypted' })), $p[2], (Get-TestSigning $true $null))
 $d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
 $r = [ordered]@{}
-foreach ($a in '1', '2', '3', '4', '5', 's', 'w', 'r', '', 'q', 'x', 't') { $r["drive_$a"] = Get-MenuAction $a $p $d; $r["none_$a"] = Get-MenuAction $a $p @() }
+foreach ($a in '1', '2', '3', '4', '5', 's', 'w', 'r', '', 'q', 'x', 'z', 't') { $r["drive_$a"] = Get-MenuAction $a $p $d; $r["none_$a"] = Get-MenuAction $a $p @() }
 $r.enc_2 = Get-MenuAction '2' $enc $d; $r.unknown_4 = Get-MenuAction '4' $enc $d
 $r | ConvertTo-Json -Depth 4""")
     run_ = {k: (v["question"], v["arguments"]) for k, v in r.items() if v["kind"] == "run"}
@@ -362,18 +363,19 @@ $r | ConvertTo-Json -Depth 4""")
                     "drive_3": ("Windows repair screen: switch it OFF? This changes the board.", ["repair-screen", "off"]),
                     "drive_4": ("Test signing: switch it OFF? This changes the board.", ["test-signing", "off"]),
                     "drive_s": ("Save the board to E:\\bc250-reset? It changes nothing on the board.", ["save", "E:\\bc250-reset"]),
+                    "drive_x": ("Reset Windows now, with Keep my files? Every installed program and game goes. There is no undo.", ["reset", "yes"]),
                     "enc_2": ("Drive encryption: switch it OFF? This changes the board.", ["drive-encryption", "off"])}
     # Drive encryption does not go on, and the backup drive is not turned by hand: both only explain themselves.
     assert r["drive_2"]["kind"] == "message" and r["drive_2"]["text"].startswith("Drive encryption cannot be turned on here.")
     assert r["drive_5"]["kind"] == "message" and "on by itself, because a drive is connected" in r["drive_5"]["text"]
     assert r["none_5"]["kind"] == "message" and "cannot be turned by hand" in r["none_5"]["text"]
     # Without a backup drive every switch and the save answer with the red line.
-    for key in ("none_1", "none_2", "none_3", "none_4", "none_s"):
+    for key in ("none_1", "none_2", "none_3", "none_4", "none_s", "none_x"):
         assert (r[key]["kind"], r[key]["text"], r[key]["color"]) == ("message", "No drive connected, tool not available.", "Red"), key
     assert r["unknown_4"]["kind"] == "message" and "could not be read" in r["unknown_4"]["text"]
     assert {k: v["kind"] for k, v in r.items() if k[-1] in "wrq" or k.endswith("_")} == {
         "drive_w": "way-back", "none_w": "way-back", "drive_r": "read", "none_r": "read", "drive_": "read", "none_": "read", "drive_q": "quit", "none_q": "quit"}
-    assert r["drive_x"]["text"] == "'X' is not in the list" and r["none_x"]["kind"] == "message"
+    assert r["drive_z"]["text"] == "'Z' is not in the list" and r["none_z"]["text"] == "'Z' is not in the list"
     assert r["drive_t"]["kind"] == "steps" and r["none_t"]["kind"] == "steps"           # the checklist only reads, so it needs no drive
 
 
@@ -494,6 +496,144 @@ $d = @([pscustomobject]@{ letter = 'E'; label = 'BACKUP'; free_gb = 57.2 })
 def test_test_signing_stays_on_when_this_windows_cannot_take_the_policy():
     said = switch("Set-TestSigning 'off' $false", KIT_DRIVE="1", KIT_NOW="on", KIT_NEXT="on", KIT_SB="on", KIT_POLICY="good", KIT_EDITION="Core")
     assert "STOPPED: with test signing off, Windows would not load the GPU driver" in said and "Windows 11 Home 26H2, build 26300.1 does not take our policy" in said and "CALLS: []" in said, said
+
+
+# ---- the reset itself ---------------------------------------------------------------------------------------------
+# Windows' reset method is never called here. Start-WindowsReset is replaced wherever a test goes that far, and the
+# real one refuses on any computer but a BC-250.
+BOARDS = STEPS.split("$cases = ")[0]
+RESET_STUBS = r"""
+$Calls = New-Object System.Collections.Generic.List[string]
+function Test-Admin { $env:KIT_ADMIN -ne 'no' }
+function Read-Board {
+  $b = Merge $(if ($env:KIT_STEPS -eq 'open') { $ready } else { $three }) @{ board = $env:KIT_BOARD }
+  Board (Merge $b @{ saved = [pscustomobject]@{ folder = $env:KIT_SAVED; time = [datetime]'2026-12-24T11:00:00'; files = 300; not_copied = 0 } })
+}
+function Read-Host { $Calls.Add('asked'); $env:KIT_TYPED }
+function Invoke-Capture([string[]]$Arguments) { $Calls.Add('capture ' + ($Arguments -join ' ')); 'captured: stand-in' }
+function Start-WindowsReset([string]$AnswerFile) { $Calls.Add('windows reset'); $env:KIT_WINDOWS }
+function Invoke-Ssh([string]$Dir) { $Calls.Add('ssh'); 'the SSH server runs' }
+$LogDir = $env:KIT_LOGS
+"""
+
+
+def reset(tmp_path, call="Invoke-Reset $env:KIT_ANSWER ($env:KIT_FORCE -eq 'yes')", **env):
+    folder = tmp_path / "backup drive" / "20261224-110000-before-reset"
+    folder.mkdir(parents=True, exist_ok=True)
+    code = (LOAD + BOARDS + RESET_STUBS + "try { " + call + " } catch { 'STOPPED: ' + $_.Exception.Message }; 'CALLS: [' + ($Calls -join ', ') + ']'; "
+            "'FAILED: ' + [bool]$Failed; exit 0")
+    done = run(code, **{"KIT_SAVED": folder, "KIT_LOGS": tmp_path / "logs", "KIT_BOARD": "ASRock AMD BC-250", "KIT_WINDOWS": "returned 0", **env})
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout, folder
+
+
+def test_the_reset_starts_only_from_a_ready_board():
+    r = readings(BOARDS + r"""$bc = Merge $three @{ board = 'ASRock AMD BC-250' }
+$copy = { param($time, $holes) [pscustomobject]@{ folder = 'E:\x'; time = [datetime]$time; files = 300; not_copied = $holes } }
+$points = { param($repair, $volumes) @((Get-MemoryIntegrity @(0) $null), (Get-DriveEncryption $volumes), (Get-RepairScreen ('<InstallState state="' + $repair + '"/>')), (Get-TestSigning $true $true)) }
+$cases = [ordered]@{ ready = $bc; laptop = (Merge $three @{ board = 'LENOVO 21KC' }); no_name = $three
+  no_drive = (Merge $bc @{ drives = @() }); no_copy = (Merge $bc @{ saved = $null })
+  old_copy = (Merge $bc @{ saved = (& $copy '2026-12-24T05:59:00' 0) }); new_copy = (Merge $bc @{ saved = (& $copy '2026-12-24T06:01:00' 0) })
+  holes = (Merge $bc @{ saved = (& $copy '2026-12-24T11:00:00' 2) })
+  no_repair = (Merge $bc @{ points = (& $points 0 @()) })
+  encrypted = (Merge $bc @{ points = (& $points 1 @([pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyEncrypted' })) })
+  home = (Merge $bc @{ windows = (Get-WindowsFit 'Core' 26300 1 '26H2' 'AMD64' $null) })
+  no_steps = (Merge $ready @{ board = 'ASRock AMD BC-250' }); two_steps = (Merge $two @{ board = 'ASRock AMD BC-250' }) }
+$out = [ordered]@{}
+foreach ($name in $cases.Keys) { $out[$name] = (@(Get-ResetProblems (Board $cases[$name]) | ForEach-Object { $(if ($_.steps) { 'steps: ' } else { 'stop: ' }) + $_.text }) -join ' | ') }
+$out | ConvertTo-Json""")
+    assert r["ready"] == "" and r["new_copy"] == ""
+    assert r["laptop"] == "stop: This computer is not a BC-250: 'LENOVO 21KC'." and r["no_name"] == "stop: This computer is not a BC-250: ''."
+    assert r["no_drive"] == "stop: No backup drive is connected."
+    assert r["no_copy"] == "stop: No saved copy of the board is on the backup drive. Make it with 'save'."
+    assert r["old_copy"] == "stop: The saved copy is of 24-12-2026 05:59, older than 6 hours. Make a new one with 'save'."
+    assert r["holes"] == "stop: The saved copy misses 2 files. Make a new one with 'save'."
+    assert r["no_repair"] == "stop: Windows' repair screen is not on. The reset runs in it: reset-kit.ps1 repair-screen on."
+    assert r["encrypted"] == "stop: Drive encryption is not off: reset-kit.ps1 drive-encryption off."
+    assert r["home"].startswith("stop: Windows 11 Home 26H2, build 26300.1 does not take our policy.")
+    # The three steps before the reset are the only lines that -Force passes.
+    assert r["no_steps"].count("steps: ") == 3 and "stop: " not in r["no_steps"] and "'Step 1: the new bc250-sbl.efi' is not done." in r["no_steps"]
+    assert r["two_steps"] == "steps: 'Step 3: the policy, and the answer at every start' is not done. Without it the reset does not make Windows trust our policy."
+
+
+def test_the_reset_asks_for_a_yes_and_then_calls_windows_once(tmp_path):
+    out, folder = reset(tmp_path, KIT_TYPED="no")
+    assert "CALLS: [asked]" in out and "No yes was given. Nothing changed." in out and "FAILED: False" in out
+    assert "What goes: every installed program and game" in out and "There is no undo." in out
+    assert not (folder.parent / "AFTER-THE-RESET.cmd").exists() and not (folder / "reset-kit.ps1").exists()
+
+    out, folder = reset(tmp_path, KIT_TYPED="yes")
+    capture = f"capture before-reset -Folder {folder}\\capture"
+    assert f"CALLS: [asked, {capture}, windows reset]" in out and "FAILED: False" in out
+    assert "Windows' answer: returned 0" in out and "Windows took the reset. It restarts by itself" in out
+    # What the step after the reset needs is on the backup drive before Windows is asked.
+    assert (folder.parent / "AFTER-THE-RESET.cmd").read_text(encoding="ascii").count("20261224-110000-before-reset\\reset-kit.ps1") == 1
+    assert (folder / "reset-kit.ps1").read_bytes() == SCRIPT.read_bytes() and (folder / "capture.ps1").is_file()
+    log = (folder / "reset-log.txt").read_text(encoding="utf-8")
+    assert "asking Windows for the reset" in log and "Windows took the reset." in log and "No yes was given." in log    # both runs are in it
+    assert f"double-click AFTER-THE-RESET.cmd" in log and str(folder.parent) in log
+
+    out, _ = reset(tmp_path, KIT_ANSWER="yes")                    # the menu asked already
+    assert f"CALLS: [{capture}, windows reset]" in out
+
+
+def test_the_reset_says_so_when_windows_does_not_take_it(tmp_path):
+    out, _ = reset(tmp_path, KIT_ANSWER="yes", KIT_WINDOWS="failed: Access denied")
+    assert "Windows' answer: failed: Access denied" in out and "Windows did not confirm the reset." in out and "FAILED: True" in out
+    assert "Windows took the reset" not in out and "is still there" not in out
+    out, _ = reset(tmp_path, KIT_ANSWER="yes", KIT_WINDOWS="no answer within 2 minutes")
+    assert "FAILED: True" in out and "The task bc250-reset-kit-reset is still there. It has no trigger and starts only by hand." in out
+
+
+def test_the_reset_refuses_and_force_passes_the_steps_only(tmp_path):
+    out, folder = reset(tmp_path, KIT_ANSWER="yes", KIT_STEPS="open")
+    assert "STOPPED: the reset does not start." in out and "Nothing changed. -Force starts it all the same." in out and "CALLS: []" in out
+    assert not (folder / "reset-log.txt").exists()
+    out, _ = reset(tmp_path, KIT_ANSWER="yes", KIT_STEPS="open", KIT_FORCE="yes")
+    assert out.count("forced past: ") == 3 and "windows reset]" in out
+    for force in ("", "yes"):
+        out, _ = reset(tmp_path, KIT_ANSWER="yes", KIT_BOARD="LENOVO 21KC", KIT_FORCE=force)
+        assert "STOPPED: the reset does not start. This computer is not a BC-250: 'LENOVO 21KC'. Nothing changed." in out and "CALLS: []" in out
+        assert "-Force starts it" not in out
+    out, _ = reset(tmp_path, KIT_ANSWER="yes", KIT_ADMIN="no")
+    assert "STOPPED: run this in an administrator PowerShell. Nothing changed." in out and "CALLS: []" in out
+
+
+def test_the_reset_is_windows_own_method_that_keeps_the_users_files(tmp_path):
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "$ResetMethod = 'doWipePersistUserDataMethod'" in text and "MDM_RemoteWipe" in text
+    for other in ("doWipeMethod", "doWipeProtected", "doWipeCloud", "doWipePersistProvisionedData"):
+        assert other not in text, other                           # those remove the user's files too
+    r = readings("[ordered]@{ code = $ResetCode.Replace('RESET-METHOD', $ResetMethod).Replace('RESET-ANSWER', 'C:\\x\\answer.txt') } | ConvertTo-Json")
+    assert "'doWipePersistUserDataMethod'" in r["code"] and "RESET-" not in r["code"] and r["code"].count("C:\\x\\answer.txt") == 2
+    # The real call refuses on this computer, before it makes its task. The task commands are replaced all the same.
+    done = run(LOAD + "function Register-ScheduledTask { 'REGISTERED' }; function Start-ScheduledTask { 'STARTED' }; function Start-Sleep { }; "
+               "try { Start-WindowsReset $env:KIT_ANSWER_FILE } catch { 'STOPPED: ' + $_.Exception.Message }", KIT_ANSWER_FILE=tmp_path / "answer.txt")
+    assert "STOPPED: this computer is not a BC-250. Nothing changed." in done.stdout and "REGISTERED" not in done.stdout and "STARTED" not in done.stdout
+
+
+def test_the_starter_for_after_the_reset_finds_its_folder_from_any_place(tmp_path):
+    r = readings("[ordered]@{ lines = @(Get-AfterCmd '20261224-110000-before-reset') } | ConvertTo-Json")
+    lines = r["lines"]
+    assert lines[0] == "@echo off" and "Start-Process powershell -Verb RunAs -ArgumentList" in lines[-1]
+    # The same line with the start replaced by a print: the arguments as the new window would get them.
+    place = tmp_path / "backup drive"
+    place.mkdir()
+    (place / "print.cmd").write_text("\r\n".join(lines).replace("Start-Process powershell -Verb RunAs -ArgumentList", "Write-Output") + "\r\n", encoding="ascii")
+    done = subprocess.run(["cmd", "/c", str(place / "print.cmd")], capture_output=True, text=True, timeout=120, cwd=str(tmp_path))
+    assert done.stdout.split() != [] and done.stdout.strip().splitlines() == [
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", f'"{place}\\20261224-110000-before-reset\\reset-kit.ps1"', "after-reset"], done.stdout + done.stderr
+
+
+def test_after_the_reset_one_step_puts_ssh_back_saves_the_logs_and_shows_the_checklist(tmp_path):
+    out, folder = reset(tmp_path, call="Invoke-AfterReset $env:KIT_SAVED")
+    assert "CALLS: [ssh, capture after-reset -Reset -Hours 48]" in out
+    for line in ("the SSH server runs", "captured: stand-in", "Step 5: after the reset", "Next: Step 4: Reset this PC"):
+        assert line in out, line
+    log = (folder / "reset-log.txt").read_text(encoding="utf-8")
+    assert "reset-kit.ps1 after-reset, " in log and "the SSH server runs" in log and "Next: Step 4: Reset this PC" in log
+    out, _ = reset(tmp_path, call="Invoke-AfterReset ($env:KIT_SAVED + '-gone')")
+    assert "STOPPED: the saved folder" in out and "CALLS: []" in out
 
 
 # ---- does the board still hold ------------------------------------------------------------------------------------
