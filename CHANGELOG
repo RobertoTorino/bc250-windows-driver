@@ -1,3 +1,13 @@
+Changelog: 24-12-2026 01:54:23
+
+Added. `install.ps1` knows a second way for Windows to load the driver. With test signing off, the install goes on when Secure Boot is on and the code integrity policy `BC-250 driver trust` is listed as signed, enforced and authorized. The install stopped before whenever test signing was off. It still stops when neither way is open, and names every reason. `status`, `install` and `finish` say which way is open. The second way has not run on a board yet.
+
+Changelog: 24-12-2026 01:39:00
+
+Added. sbl's install script, `bc250-sbl/board/install.ps1`, places and removes the parts of the Secure Boot answer: `keys` and `keys-remove` for the key files, `secure-once`, `secure-on` and `secure-off` for the two switches, `policy` and `policy-remove` for the signed Windows policy. Each command checks its ground first, writes a log, keeps a file that changes or goes in `C:\bc250\backup`, and names its undo. `status` shows the answer, the switches, the keys and the policy. The commands have not run on a board yet.
+
+Fixed. sbl's install script refused every command when Windows reported Secure Boot on. With the Secure Boot answer on, that included `secure-off` and `remove`. It now refuses only for a firmware's own Secure Boot.
+
 Changelog: 23-12-2026 19:31:18
 
 Added. `tools/board/capture.ps1` saves the board's state in a folder of its own: test signing, Secure Boot, the firmware's variables, the code integrity policies, the files on the EFI partition, Windows' events, the driver and the installed programs. Run it before and after each step of a test on the board. It changes nothing on the board, and the bundle carries it in its `board` folder.

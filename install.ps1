@@ -14,7 +14,8 @@
 #       Adapter. Restart the board afterward.
 #   powershell -ExecutionPolicy Bypass -File install.ps1 install [-NoStateSteps] [-CarryOver]
 #       installs the Vulkan loader when it is missing or older, puts the tools and the certificate on the board
-#       and stages the driver package. The GPU changes to it at the next restart. -NoStateSteps leaves out the two
+#       and stages the driver package. The GPU changes to it at the next restart. It needs test signing on, or
+#       else Secure Boot on with the code integrity policy 'BC-250 driver trust' signed, enforced and authorized. -NoStateSteps leaves out the two
 #       steps of upstream's state worker. -CarryOver accepts the settings of a removed driver that the state worker
 #       finds.
 #       The owner's own driver settings, such as the CU unlock and the GPU's highest clock, stay: remove writes them
@@ -540,6 +541,48 @@ function Restore-OwnSettings {
   return ,@($done)
 }
 
+# ---- how Windows loads the driver ------------------------------------------------------------------------------
+# Windows loads this driver in one of two ways. With test signing on, it takes the driver's own signature. With test
+# signing off, it needs Secure Boot on and a signed, enforced code integrity policy that names our certificate as a
+# kernel signer. The install script of sbl places that policy and gives the board its Secure Boot. The policy is
+# known by its name. Windows trusts such a policy only after a reset of Windows, and no list shows whether it does.
+# So with test signing off the proof is the finish, which checks that the GPU started with the driver.
+$TrustPolicyName = 'BC-250 driver trust'
+# The policies in the JSON text of "CiTool -lp -json". None when the text is no such list.
+function Read-CiPolicies([string]$Text) {
+  try { $j = $Text | ConvertFrom-Json -ErrorAction Stop } catch { return @() }
+  return @($j.Policies | Where-Object { $_ -and $_.PolicyID })
+}
+# How Windows can load the driver in this start. $SecureBoot is $true, $false, or $null when Windows cannot read it.
+# way is 'test signing', 'policy' or 'none'. With 'none', problems holds every reason.
+function Get-LoadWay([bool]$TestSigning, $SecureBoot, $Policies) {
+  $ours = @(@($Policies) | Where-Object { $_ -and [string]$_.FriendlyName -eq $TrustPolicyName })
+  $good = @($ours | Where-Object { $_.IsSignedPolicy -eq $true -and $_.IsEnforced -eq $true -and $_.IsAuthorized -eq $true })
+  if ($TestSigning) { return [pscustomobject]@{ way = 'test signing'; problems = @(); line = 'by test signing, which is on' } }
+  $problems = @()
+  if ($null -eq $SecureBoot) { $problems += 'Windows cannot read Secure Boot.' } elseif ($SecureBoot -ne $true) { $problems += 'Secure Boot is off.' }
+  if (-not $ours.Count) { $problems += "No code integrity policy named '$TrustPolicyName' is listed." }
+  elseif (-not $good.Count) {
+    $p = $ours[0]
+    $lacks = @()
+    if ($p.IsSignedPolicy -ne $true) { $lacks += 'not signed' }
+    if ($p.IsEnforced -ne $true) { $lacks += 'not enforced' }
+    if ($p.IsAuthorized -ne $true) { $lacks += 'not authorized' }
+    $problems += "The policy '$TrustPolicyName' ($($p.PolicyID)) is $($lacks -join ', ')."
+  }
+  if ($problems.Count) { return [pscustomobject]@{ way = 'none'; problems = $problems; line = "not at all: test signing is off. $($problems -join ' ')" } }
+  return [pscustomobject]@{ way = 'policy'; problems = @()
+    line = "by the policy '$TrustPolicyName' ($($good[0].PolicyID)), which is signed, enforced and authorized, with Secure Boot on and test signing off" }
+}
+# ---- reading Windows for it ------------------------------------------------------------------------------------
+function Get-SecureBoot { try { return [bool](Confirm-SecureBootUEFI -ErrorAction Stop) } catch { return $null } }
+function Get-CiPolicies {
+  $tool = Join-Path $env:SystemRoot 'System32\CiTool.exe'
+  if (-not (Test-Path -LiteralPath $tool)) { return @() }
+  return @(Read-CiPolicies (Invoke-Native $tool @('-lp', '-json')).text)
+}
+function Get-BoardLoadWay { return (Get-LoadWay (Test-TestSigning) (Get-SecureBoot) (Get-CiPolicies)) }
+
 # ---- the driver library and the safeguards -------------------------------------------------------------------
 # The install menu is for development. It keeps every driver version it is given in a library of its own, beside the
 # driver's data folder, which remove clears. Each version is a whole bundle, in a folder named by its version. A
@@ -826,6 +869,11 @@ function Show-Status {
   Step 'Windows'
   Say "  test signing in this start: $(if (Test-TestSigning) { 'on' } else { 'off' })"
   try { Say "  Secure Boot: $(if (Confirm-SecureBootUEFI) { 'on' } else { 'off' })" } catch { Say "  Secure Boot: not readable ($($_.Exception.Message))" }
+  $policies = @(Get-CiPolicies)
+  $trust = @($policies | Where-Object { [string]$_.FriendlyName -eq $TrustPolicyName })
+  if (-not $trust.Count) { Say "  code integrity policy '$TrustPolicyName': not listed, among $($policies.Count) policies" }
+  foreach ($p in $trust) { Say "  code integrity policy '$TrustPolicyName' ($($p.PolicyID)): signed $($p.IsSignedPolicy), enforced $($p.IsEnforced), authorized $($p.IsAuthorized)" }
+  Say "  Windows can load the driver in this start: $((Get-LoadWay (Test-TestSigning) (Get-SecureBoot) $policies).line)"
   $sac = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CI\Policy', 'VerifiedAndReputablePolicyState', $null)
   Say "  Smart App Control value: $(if ($null -eq $sac) { 'absent' } else { $sac })"
   $g = Read-Values $GraphicsKey
@@ -1085,7 +1133,7 @@ function Invoke-Remove {
     }
   }
   Say ''
-  Say '  not ours, and as it was: test signing'
+  Say '  not ours, and as they were: test signing, Secure Boot and the code integrity policies'
   if (Test-Path -LiteralPath $KeptPath) { Say "  kept for the next install: your own driver settings, in $KeptPath" }
   Say "  the log of this remove: $LogPath"
   Say ''
@@ -1197,7 +1245,8 @@ function Invoke-Install {
   Test-Bundle
   Say '  the bundle is complete'
   $problems = @()
-  if (-not (Test-TestSigning)) { $problems += 'Test signing is off in this start. Windows then does not load the driver.' }
+  $way = Get-BoardLoadWay
+  if ($way.way -eq 'none') { $problems += "Windows does not load the driver in this start. Test signing is off, and the other way is closed: $($way.problems -join ' ')" }
   $b = Get-Binding
   $pk = @(Get-StorePackages)
   $rec = Read-Record
@@ -1224,7 +1273,9 @@ function Invoke-Install {
     if ($removal.Count -and $stateSteps -and $CarryOver) { Say "  carried over: the settings in the removal record $(@($removal | ForEach-Object { $_.Name }) -join ', ')" }
   }
   if ($problems.Count) { foreach ($p in $problems) { Say "  - $p" }; Stop-Here 'nothing was changed.' }
-  Say "  test signing is on, the driver store holds no other bc250kmd package, the GPU uses '$($b.service)'"
+  Say "  Windows can load the driver $($way.line)"
+  if ($way.way -eq 'policy') { Say '  Windows trusts the policy only after a reset of Windows. The finish shows whether the driver started.' }
+  Say "  the driver store holds no other bc250kmd package, the GPU uses '$($b.service)'"
   Say "  state steps: $(if ($stateSteps) { 'yes' } else { 'no, the driver makes its own settings store at its first start' })"
 
   Step 'Tools'
@@ -1349,6 +1400,7 @@ function Invoke-Finish {
   $b = Get-Binding
   $dev = Get-PnpDevice -InstanceId $Gpu -ErrorAction SilentlyContinue
   Say "  the GPU: service '$($b.service)', package $($b.inf), status $($dev.Status), problem $($dev.Problem)"
+  Say "  Windows can load the driver in this start: $((Get-BoardLoadWay).line)"
   if (-not $b.ours) { Stop-Here 'the GPU does not use the package of this bundle. Nothing was changed.' }
   $image = [string](Read-Values $ServiceKey)['ImagePath']
   $sys = $image -replace '\A\\SystemRoot\\', ($env:windir + '\') -replace '\A\\\?\?\\', ''

@@ -73,10 +73,11 @@ boot order alone. If the board does not come up, switch it off and on. The comma
 present start went through the test entry with the same file and without an error. It also turns on Windows' boot
 option `highestmode`, so the desktop can use the screen's larger picture sizes. The command `remove` turns it off
 again when `persist` turned it on. The command `status` shows the entries and the files. The commands `cores-on`
-and `cores-off` switch the 8-core unlock below.
+and `cores-off` switch the 8-core unlock below. The commands `keys`, `secure-once`, `secure-on`, `secure-off`,
+`policy` and their removals belong to the Secure Boot answer further down.
 
 `install.ps1` installed the program on a BC-250 with Windows 11. That board then ran with 8 cores and 16 threads. Its `highestmode` step is newer and has not run on a board yet. Its reading of `bcdedit`'s output
-is tested by `test\install_test.ps1`, on any Windows. The steps by hand are in [docs/process.md](docs/process.md),
+and its handling of the keys, the switches and the policy are tested by `test\install_test.ps1`, on any Windows. The steps by hand are in [docs/process.md](docs/process.md),
 sections 10 and 12.
 
 ## The 8-core unlock
@@ -141,9 +142,47 @@ board is a no-Secure-Boot board again, which lets Windows start so its policy ca
 is in the variable `Bc250Secure` (`state=on once=0`); `state` is `on`, `firmware` (the firmware has
 its own), `nokeys`, `unsigned`, `untrusted`, `changed`, `revoked` or another verdict of the signature check.
 
-The keys, the `secure.on` marker and the Windows policy are placed by the installer, which is a separate step on
-the board and is not part of this build. The key that signs the policy must be kept safe, with a backup: it is the
-only way back from an active policy.
+### Placing it with `install.ps1`
+
+The keys, the two switches and the Windows policy are placed and removed by `board\install.ps1`, never by hand:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 keys C:\path\to\keys      # pk.esl, kek.esl, db.esl and, when there, dbx.esl
+powershell -ExecutionPolicy Bypass -File install.ps1 secure-once -Restart      # the answer for the next start only
+powershell -ExecutionPolicy Bypass -File install.ps1 status                    # after the restart: state=on once=1 when it worked
+powershell -ExecutionPolicy Bypass -File install.ps1 policy C:\path\{ID}.cip   # the signed Windows policy
+powershell -ExecutionPolicy Bypass -File install.ps1 secure-on                 # the answer at every start
+```
+
+| Command | What it changes | How to undo |
+|---|---|---|
+| `keys <folder>` | Copies the key files to `\EFI\bc250\keys`, as one set, after a check of each file. The files hold public keys only | `keys-remove` |
+| `secure-once` | Creates `\EFI\bc250\secure.once`. The next start has the answer, and deletes the file | `secure-off` before the restart. After it, nothing is left to undo |
+| `secure-on` | Creates `\EFI\bc250\secure.on`. Every start has the answer | `secure-off`, then a restart |
+| `policy <file>` | Copies the signed policy to `\EFI\Microsoft\Boot\CiPolicies\Active` and notes its identifier in `\EFI\bc250\policy.txt` | `secure-off`, a restart, then `policy-remove` |
+
+The script refuses a step whose ground is missing, and changes nothing then:
+
+- `keys` refuses a set without `pk.esl`, `kek.esl` or `db.esl`, a file that is no signature list, and a
+  `pk.esl` with more than one key. It refuses while the answer is on or asked for. `-Force` goes on.
+- `secure-once` and `secure-on` refuse without the installed program, with a program that has no answer, and
+  without a complete set of keys.
+- `secure-on` refuses until the present start has had the answer. A set of keys that does not work then costs one
+  start, not every start. `-Force` skips that.
+- `policy` refuses a file that is not signed, and a file that is not named after its identifier.
+- `policy-remove` and `keys-remove` refuse while a switch is there, and `policy-remove` also while the present
+  start has the answer. `-Force` goes on.
+
+A key or policy file that changes or goes is kept in `C:\bc250\backup` first. `policy-remove` deletes only the
+policies of its own list, and Windows' copy of them in `System32\CodeIntegrity\CiPolicies\Active`. The command
+`remove` deletes the switches and the keys with the program, and leaves a placed policy to `policy-remove`.
+
+Microsoft's rule for such a policy: Windows trusts it only after a reset of Windows, done with the policy in place
+and Secure Boot on. The key that signs the policy must be kept safe, with a backup: it is the only way to replace
+an active policy.
+
+These commands have not run on a board yet. Their file handling is tested in a folder that stands in for the EFI
+partition.
 
 ## More
 

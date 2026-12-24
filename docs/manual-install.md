@@ -17,7 +17,8 @@ The install runs on a BC-250 only. `install.ps1` refuses on a computer without t
 - Check that the board runs the stock BIOS, P5.00.
 - Make a restore point.
 - Make a restorable backup of the board.
-- Turn on test signing. Windows does not load the driver without it.
+- Turn on test signing. Without it, Windows loads the driver only with Secure Boot on and the code integrity policy
+  `BC-250 driver trust`. That second way is not tested on a board yet.
 - Copy the [bundle's zip](build.md#the-bundle) to the board and unpack it.
 
 Run the commands below in PowerShell as an administrator.
@@ -196,7 +197,8 @@ Each choice is a command too, in PowerShell as an administrator in the bundle fo
 It stops when:
 
 - a file of the bundle is missing or differs from `bundle.json`
-- test signing is off
+- test signing is off, and the second way is closed: Secure Boot is off, or the code integrity policy
+  `BC-250 driver trust` is not listed as signed, enforced and authorized
 - another bc250kmd package is in the driver store
 - the GPU runs a bc250kmd package already
 - the service key of an earlier driver exists

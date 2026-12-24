@@ -549,6 +549,9 @@ Windows install of 9 December 2026. The board then ran with 8 cores and 16 threa
 | `install.ps1 test [-Restart]` | Checks `bc250-sbl.efi` against its `.sha256`, copies it to the EFI partition as `\EFI\bc250\bc250-sbl-test.efi`, makes the entry "BC-250 ACPI fix (test)" at the end of the boot order and sets it for the next start only |
 | `install.ps1 persist [-Force]` | Copies the program to `\EFI\bc250\bc250-sbl.efi`, keeps a different version that was there as `bc250-sbl-previous.efi`, puts the entry "BC-250 ACPI fix" first in the boot order, and removes the test entry and the test file. It turns on Windows' boot option `highestmode` when it is off, and records that in `\EFI\bc250\highestmode.set` |
 | `install.ps1 cores-on`, `cores-off` | Creates or deletes `\EFI\bc250\cores.on` |
+| `install.ps1 keys <folder>`, `keys-remove` | Copies the keys of the Secure Boot answer to `\EFI\bc250\keys`, or deletes them (section 16) |
+| `install.ps1 secure-once`, `secure-on`, `secure-off` | Creates `\EFI\bc250\secure.once` or `secure.on`, or deletes both (section 16) |
+| `install.ps1 policy <file>`, `policy-remove` | Copies a signed Windows policy to the EFI partition, or deletes the ones it placed (section 16) |
 | `install.ps1 status` | Shows the entries, the boot order, the files on the EFI partition with their checksums, the status line, the guard and `highestmode`. Changes nothing |
 | `install.ps1 remove` | Deletes both entries, the script's own files in `\EFI\bc250` and the guard variable. The folder goes only when it is empty. It turns `highestmode` off when `highestmode.set` says `persist` turned it on |
 
@@ -564,8 +567,8 @@ How it differs from `install.sh`, and why:
   the language of Windows. The script reads the layout instead: the first element of a block is its identifier,
   the second element of `{fwbootmgr}` is the boot order. The hand-made scripts of section 10 looked for the English
   word `timeout`.
-- **It stops before changing anything** when Secure Boot is on (the program is not signed, the firmware would not
-  start it), and when BitLocker protects the system drive (a changed boot path can ask for the recovery key;
+- **It stops before changing anything** when the firmware's own Secure Boot is on (the program is not signed, the
+  firmware would not start it), and when BitLocker protects the system drive (a changed boot path can ask for the recovery key;
   `-Force` goes on).
 - **`highestmode` with the fix.** The owner turned it on by hand on 9 December 2026 (`bcdedit /set
   "{globalsettings}" highestmode on`). Before it, the desktop had one size and one refresh rate. After it, the
@@ -588,7 +591,16 @@ Tested so far:
 
 | The owner's install on the board, before 9 December 2026 | The script installs the program, and the board starts through it | 8 cores and 16 threads |
 
+| `test\install_test.ps1`, 112 checks, 24 December 2026 | The above, the start log and the Secure Boot answer. For the answer: reading a key file and the reasons to refuse. The keys, the switches and the policy are placed and removed in a folder that stands in for the EFI partition | 112 of 112 pass |
+| Five faults put into the script on purpose, 24 December 2026 | The checks catch a wrong key file check, a missing guard of `secure-on`, a `dbx.esl` left behind, Windows' copy of the policy left behind, and a wrong signed-policy check | each fault fails 1 to 3 checks |
+
 Not run on a board yet: the `highestmode` step of `persist`, `remove` and `status`, added on 9 December 2026.
+The commands of the Secure Boot answer, added on 24 December 2026, have not run on a board either.
+
+Since 24 December 2026 the stop for Secure Boot tells the firmware's own Secure Boot from the answer of this
+program. Before that, the script would have refused every command with the answer on, `secure-off` and `remove`
+included: the undo would have been locked out. The script reads the variable `Bc250Secure`: with `state=on` it
+goes on.
 
 ## 13. The picture sizes of the firmware (version 0.2.1, read only)
 
@@ -754,9 +766,34 @@ Windows starts, and then to remove the policy. The signing key must be kept safe
   refuses a file whose certificate or hash is in `dbx`, catches a flipped byte, and lets no damaged copy of three
   thousand pass. The boot files are Microsoft's and not in the repository; the README says how to copy them.
 
+### The installer part (`board/install.ps1`, 24 December 2026)
+
+The keys, the switches and the Windows policy are placed by the install script, each with a log and an undo. The
+README has the table of the commands. What each one guards against:
+
+- **`keys`** reads every file the way the program does (`bc250_esl_count`): lists of whole signatures, one key
+  in `pk.esl`, at least one in `kek.esl` and `db.esl`. A set the program would answer with `nokeys` is
+  refused before the first file is copied. The set is copied as one: a `dbx.esl` of the old set goes when the new
+  set has none.
+- **`secure-once`** is the trial. The program deletes the switch before it uses it, so a start that fails is
+  followed by a start without the answer.
+- **`secure-on`** asks for proof of that trial: the variable `Bc250Secure` of the present start must say
+  `state=on`.
+- **`policy`** takes only a signed policy, named after its identifier. It keeps a list of what it placed, so
+  `policy-remove` never touches a policy of Windows itself.
+- **`policy-remove`** refuses while the answer is on or asked for. With Secure Boot on, Windows does not start
+  without a signed policy it has taken. The order back is `secure-off`, a restart, `policy-remove`.
+- **`status`** shows Secure Boot as Windows reads it, the outcome of the present start and the switches. It lists
+  the keys with the number of signatures in each. It shows the placed policy on the EFI partition and Windows' own
+  copy of it.
+
+Not in the script: making the keys and signing the policy. That is done on the build computer, and the private keys
+never come to the board.
+
 ### On the board
 
-Not done yet. The owner decided on 23-12-2026 that this is tested on the board itself, not in a virtual machine. The
-installer that places `secure.on`, the keys and the Windows policy, with an undo, is the next step, after a go and
-a fresh backup. The open question only the board can answer is whether the answer block is read by Windows the same
-way a real firmware's Secure Boot would be.
+Not done yet. The owner decided on 23-12-2026 that this is tested on the board itself, not in a virtual machine.
+The order there: the new program through `test` and `persist`, then `keys`, `secure-once` and a restart,
+`status`, then `policy`, `secure-on`, and the reset of Windows. The open question only the board can answer
+is whether the answer block is read by Windows the same way a real firmware's Secure Boot would be.
+A start with `secure-once` answers it.

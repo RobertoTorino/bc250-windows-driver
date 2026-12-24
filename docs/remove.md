@@ -77,7 +77,7 @@ These are not the driver's, and `remove` leaves them as they are:
 - your own driver settings, such as the CU unlock, the GPU's highest clock and the fan's setting. `remove` writes them
   in `C:\ProgramData\bc250-windows-driver-settings\settings.json`, and the next install's `finish` puts them back.
   They count from the restart after `finish`. To start from the factory values, delete that folder before the install.
-- test signing
+- test signing, Secure Boot and the code integrity policies
 - a Vulkan loader that was on the board before our install
 
 ## The log
